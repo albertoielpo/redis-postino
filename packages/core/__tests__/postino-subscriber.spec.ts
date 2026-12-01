@@ -84,8 +84,49 @@ describe('PostinoSubscriber', () => {
 
     expect(queue.addToQueue).toHaveBeenCalledWith(resolveOptions(QUEUES).errorQueue, expect.any(String), {
       subscribeChannel: instanceChannel('orders'),
+      channel: 'orders',
       message: raw,
       error: { name: 'Error', message: 'handler failed', stack: expect.any(String) },
+      retry: false,
+    });
+  });
+
+  it('copies the retryable flag of the wire message into the error queue entry', async () => {
+    subscriber = new PostinoSubscriber(resolveOptions(QUEUES), logger);
+    await subscriber.subscribe('orders', () => {
+      throw new Error('handler failed');
+    });
+
+    await current().deliver(instanceChannel('orders'), JSON.stringify({ id: 'm', data: {}, retryable: true }));
+
+    expect(queue.addToQueue).toHaveBeenCalledWith(expect.anything(), expect.any(String), expect.objectContaining({ channel: 'orders', retry: true }));
+  });
+
+  describe('execute (dequeuer)', () => {
+    it('runs the registered handler with the data', async () => {
+      subscriber = new PostinoSubscriber(resolveOptions(QUEUES), logger);
+      const handler = vi.fn();
+      await subscriber.subscribe('orders', handler);
+
+      await subscriber.execute('orders', { n: 1 });
+
+      expect(handler).toHaveBeenCalledWith({ n: 1 });
+    });
+
+    it('throws the handler error without writing to the error queue', async () => {
+      subscriber = new PostinoSubscriber(resolveOptions(QUEUES), logger);
+      await subscriber.subscribe('orders', async () => {
+        throw new Error('still failing');
+      });
+
+      await expect(subscriber.execute('orders', {})).rejects.toThrow('still failing');
+      expect(queue.addToQueue).not.toHaveBeenCalled();
+    });
+
+    it('throws when no handler is registered for the channel', async () => {
+      subscriber = new PostinoSubscriber(resolveOptions(QUEUES), logger);
+
+      await expect(subscriber.execute('orders', {})).rejects.toThrow(/No handler registered for channel orders/);
     });
   });
 
@@ -95,7 +136,7 @@ describe('PostinoSubscriber', () => {
 
     await current().deliver(instanceChannel('orders'), 'not-json');
 
-    expect(queue.addToQueue).toHaveBeenCalledWith(expect.anything(), expect.any(String), expect.objectContaining({ message: 'not-json' }));
+    expect(queue.addToQueue).toHaveBeenCalledWith(expect.anything(), expect.any(String), expect.objectContaining({ message: 'not-json', retry: false }));
   });
 
   // B4: node-redis re-subscribes by itself; subscribing again must never duplicate executions

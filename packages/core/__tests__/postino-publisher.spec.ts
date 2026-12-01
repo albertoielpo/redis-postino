@@ -124,6 +124,43 @@ describe('PostinoPublisher', () => {
       expect(result.error).toMatch(/Publish on channel orders failed: Error: TimeoutError/);
       expect(queue.addToQueue).toHaveBeenCalledTimes(1);
     });
+
+    it('sends retryable: true on the wire only for retryable messages', async () => {
+      const publisher = await createPublisher();
+      const client = publisherClient();
+      client.pubSubChannels.mockResolvedValue(['orders:a']);
+
+      await publisher.publish({ channel: 'orders', payload: 1 }, { retryable: true });
+      await publisher.publish({ channel: 'orders', payload: 2 }, { retryable: false });
+
+      expect(JSON.parse(client.publish.mock.calls[0][1])).toEqual({ id: expect.any(String), data: 1, retryable: true });
+      expect(Object.keys(JSON.parse(client.publish.mock.calls[1][1]))).toEqual(['id', 'data']);
+    });
+  });
+
+  describe('republish (dequeuer)', () => {
+    it('publishes a retryable unicast message', async () => {
+      const publisher = await createPublisher();
+      const client = publisherClient();
+      client.pubSubChannels.mockResolvedValue(['orders:a']);
+
+      await expect(publisher.republish({ channel: 'orders', payload: 1 })).resolves.toEqual({ success: true });
+      expect(JSON.parse(client.publish.mock.calls[0][1])).toEqual({ id: expect.any(String), data: 1, retryable: true });
+    });
+
+    it.each([
+      ['no subscribers', (_c: FakeRedisClient) => undefined],
+      ['delivery failure', (c: FakeRedisClient) => (c.pubSubChannels.mockResolvedValue(['orders:a']), c.publish.mockResolvedValue(0))],
+      ['redis error', (c: FakeRedisClient) => c.pubSubChannels.mockRejectedValue(new Error('x'))],
+    ])('fails without writing to the DLQ: %s', async (_, setup) => {
+      const publisher = await createPublisher();
+      setup(publisherClient());
+
+      const result = await publisher.republish({ channel: 'orders', payload: 1 });
+
+      expect(result.success).toBe(false);
+      expect(queue.addToQueue).not.toHaveBeenCalled();
+    });
   });
 
   // regression(H3): broadcast enumerates the instance channels (PUBLISH does not support patterns)
@@ -138,6 +175,16 @@ describe('PostinoPublisher', () => {
       expect(result).toEqual({ success: true });
       expect(client.publish.mock.calls.map(([target]) => target).sort()).toEqual(['orders:a', 'orders:b']);
       expect(client.publish).not.toHaveBeenCalledWith('orders:*', expect.anything());
+    });
+
+    it('never sends the retryable flag on the wire', async () => {
+      const publisher = await createPublisher();
+      const client = publisherClient();
+      client.pubSubChannels.mockResolvedValue(['orders:a']);
+
+      await publisher.publish({ channel: 'orders', payload: {} }, { broadcast: true, retryable: true });
+
+      expect(JSON.parse(client.publish.mock.calls[0][1])).not.toHaveProperty('retryable');
     });
 
     it('succeeds with a warning on partial delivery', async () => {

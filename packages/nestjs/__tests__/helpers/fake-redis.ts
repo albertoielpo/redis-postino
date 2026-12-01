@@ -1,8 +1,25 @@
 import { EventEmitter } from 'node:events';
-import { vi } from 'vitest';
+import { type Mock, vi } from 'vitest';
 import type { PostinoLogger } from 'redis-postino';
 
 type Listener = (message: string, channel: string) => unknown;
+
+/** In-memory keyspace shared by every fake client (strings and lists only, TTLs ignored). */
+export const fakeStore = {
+  strings: new Map<string, string>(),
+  lists: new Map<string, string[]>(),
+};
+
+export function resetFakeStore() {
+  fakeStore.strings.clear();
+  fakeStore.lists.clear();
+}
+
+function pushToList(name: string, value: string) {
+  const list = fakeStore.lists.get(name) ?? [];
+  list.push(value);
+  fakeStore.lists.set(name, list);
+}
 
 /** Minimal in-memory stand-in for a node-redis client. */
 export class FakeRedisClient extends EventEmitter {
@@ -49,15 +66,54 @@ export class FakeRedisClient extends EventEmitter {
 
   public multi = vi.fn(() => {
     const chain: Record<string, any> = {};
-    ['setEx', 'rPush', 'expire'].forEach((method) => {
+    const apply: Record<string, (...args: any[]) => void> = {
+      setEx: (key: string, _ttl: number, value: string) => fakeStore.strings.set(key, value),
+      rPush: (name: string, value: string) => pushToList(name, value),
+      expire: () => undefined,
+    };
+    Object.entries(apply).forEach(([method, run]) => {
       chain[method] = vi.fn((...args: unknown[]) => {
         this.multiCalls.push([method, ...args]);
+        run(...args);
         return chain;
       });
     });
     chain.exec = vi.fn(async () => []);
     return chain;
   });
+
+  public lLen = vi.fn(async (name: string) => (fakeStore.lists.get(name) ?? []).length);
+
+  public rPush = vi.fn(async (name: string, value: string) => {
+    pushToList(name, value);
+    return (fakeStore.lists.get(name) ?? []).length;
+  });
+
+  public lRange = vi.fn(async (name: string, start: number, stop: number) => (fakeStore.lists.get(name) ?? []).slice(start, stop + 1));
+
+  public lRem = vi.fn(async (name: string, _count: number, value: string) => {
+    const list = fakeStore.lists.get(name) ?? [];
+    const index = list.indexOf(value);
+    if (index === -1) {
+      return 0;
+    }
+
+    list.splice(index, 1);
+    return 1;
+  });
+
+  public get = vi.fn(async (key: string) => fakeStore.strings.get(key) ?? null);
+
+  public set = vi.fn(async (key: string, value: string, options?: { condition?: string }) => {
+    if (options?.condition === 'XX' && !fakeStore.strings.has(key)) {
+      return null;
+    }
+
+    fakeStore.strings.set(key, value);
+    return 'OK';
+  });
+
+  public del = vi.fn(async (key: string) => (fakeStore.strings.delete(key) ? 1 : 0));
 
   /** Simulates a message received from Redis on `channel`. */
   public async deliver(channel: string, message: string) {
@@ -90,9 +146,12 @@ export function fakeCreateClient(options: unknown) {
 
 export function resetFakeClients() {
   createdClients.length = 0;
+  resetFakeStore();
 }
 
-export function createMockLogger(): PostinoLogger & Record<string, ReturnType<typeof vi.fn>> {
+export type MockLogger = { [K in keyof PostinoLogger]: Mock<PostinoLogger[K]> };
+
+export function createMockLogger(): MockLogger {
   return {
     log: vi.fn(),
     error: vi.fn(),

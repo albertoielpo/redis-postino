@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { PostinoQueueFactory } from '../factories/postino-queue.factory.js';
 import type { PostinoLogger } from '../types/logger.type.js';
 import type { PostinoOptions, PostinoQueueOption } from '../types/options.type.js';
+import type { PostinoMessage } from '../types/publisher.type.js';
+import type { PostinoErrorQueueEntry } from '../types/queue.type.js';
 import type { PostinoRedisConnection } from '../types/redis-client.type.js';
 import { extractChannelName, getSubscribeChannel } from '../utils/channel.utils.js';
 import { isRedisCluster, refreshClusterTopology } from '../utils/cluster.utils.js';
@@ -112,29 +114,55 @@ export class PostinoSubscriber<T = object> {
    * so subscribing the same channel twice never registers a duplicate listener.
    */
   private readonly onMessage = async (message: string, subscribeChannel: string) => {
+    let payload: Partial<PostinoMessage<unknown>> | undefined;
     try {
       this.logger.debug(`Channel ${subscribeChannel}, message ${message}`);
-      const payload = message ? JSON.parse(message) : {};
+      payload = message ? JSON.parse(message) : {};
       const messageId = payload?.id;
       const channelName = extractChannelName(subscribeChannel, this.logger);
       const executor = this.subscriberExecution.get(channelName);
 
       if (typeof executor === 'function') {
         // await only if promise
-        await executor(payload?.data);
+        await executor(payload?.data as T);
       } else {
         this.logger.error(`MessageId: ${messageId} | Executor is not a function ${executor}`);
       }
     } catch (e) {
       this.logger.error(`An error occurred on channel ${subscribeChannel} on the execution of message: ${message}: ${e}`);
       const errorId = randomUUID();
-      await this.queueService.addToQueue(this.errorQueueOption, errorId, {
+      const entry: PostinoErrorQueueEntry = {
         subscribeChannel,
+        channel: this.safeChannelName(subscribeChannel),
         message: message ?? null,
         error: serializeError(e),
-      });
+        retry: payload?.retryable === true,
+      };
+      await this.queueService.addToQueue(this.errorQueueOption, errorId, entry);
     }
   };
+
+  private safeChannelName(subscribeChannel: string) {
+    try {
+      return extractChannelName(subscribeChannel, this.logger);
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * @internal Used by the dequeuer to re-run the handler of an error queue entry.
+   * Unlike a delivered message, a failure is not written to the error queue: it is thrown to the caller.
+   * Throws if no handler is registered for `channel` on this instance.
+   */
+  public async execute(channel: string, data: unknown) {
+    const executor = this.subscriberExecution.get(channel);
+    if (typeof executor !== 'function') {
+      throw new Error(`No handler registered for channel ${channel} on this instance`);
+    }
+
+    await executor(data as T);
+  }
 
   /**
    * node-redis exposes the same `subscribe` on both the standalone and the cluster client,

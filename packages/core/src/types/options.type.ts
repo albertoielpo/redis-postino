@@ -1,5 +1,6 @@
 import type { ConnectionOptions as TlsConnectionOptions } from 'node:tls';
 import type { RedisClientOptions, RedisClusterOptions, RedisFunctions, RedisModules, RedisScripts } from 'redis';
+import type { PostinoDeadLetterEntry, PostinoDequeueOption, PostinoDequeueOptionInput, PostinoErrorQueueEntry } from './queue.type.js';
 
 /** Raw node-redis client options (RESP 2 or 3). */
 export type PostinoRawClientOptions = Partial<RedisClientOptions<RedisModules, RedisFunctions, RedisScripts, 2 | 3>>;
@@ -39,13 +40,16 @@ export interface PostinoClusterOptions {
 
 export type PostinoClusterOptionsInput = Pick<PostinoClusterOptions, 'rootNodes'> & Partial<Omit<PostinoClusterOptions, 'rootNodes'>>;
 
-export interface PostinoQueueOption {
+/** @typeParam E the entry type of the queue, used by a custom `dequeue.exec` function. */
+export interface PostinoQueueOption<E = any> {
   /** Enable the queue. */
   enable: boolean;
   /** Redis list name. Each entry is stored under the key `${name}:${messageId}`. */
   name: string;
   /** TTL applied to both the entry key and the list. */
   ttlInSeconds: number;
+  /** Automatic processing of the retryable entries. Absent: disabled. */
+  dequeue?: PostinoDequeueOption<E>;
 }
 
 export interface PostinoReconnectOptions {
@@ -98,17 +102,23 @@ export interface PostinoOptions {
   cluster?: PostinoClusterOptions;
   /** When `true` the publisher opens a dedicated connection for every publish and closes it afterwards. */
   dispatchAndClose: boolean;
-  deadLetterQueue: PostinoQueueOption;
-  errorQueue: PostinoQueueOption;
+  deadLetterQueue: PostinoQueueOption<PostinoDeadLetterEntry>;
+  errorQueue: PostinoQueueOption<PostinoErrorQueueEntry>;
 }
 
-/** Queue options accepted as input: `enable` is required, `name` and `ttlInSeconds` have defaults. */
-export type PostinoQueueOptionInput = Partial<Omit<PostinoQueueOption, 'enable'>> & Pick<PostinoQueueOption, 'enable'>;
+/**
+ * Queue options accepted as input: `enable` is required, `name` and `ttlInSeconds` have defaults.
+ * `dequeue` is optional; when set, `dequeue.enable` is required.
+ */
+export type PostinoQueueOptionInput<E = any> = Partial<Omit<PostinoQueueOption<E>, 'enable' | 'dequeue'>> &
+  Pick<PostinoQueueOption<E>, 'enable'> & {
+    dequeue?: PostinoDequeueOptionInput<E>;
+  };
 
 /** Defaults applied when the user omits an option. The queues' `enable` flag has no default. */
 export type PostinoDefaultOptions = Omit<PostinoOptions, 'deadLetterQueue' | 'errorQueue'> & {
-  deadLetterQueue: Omit<PostinoQueueOption, 'enable'>;
-  errorQueue: Omit<PostinoQueueOption, 'enable'>;
+  deadLetterQueue: Omit<PostinoQueueOption, 'enable' | 'dequeue'>;
+  errorQueue: Omit<PostinoQueueOption, 'enable' | 'dequeue'>;
 };
 
 /** Options accepted by the factories and by the NestJS module. Only `deadLetterQueue.enable` and `errorQueue.enable` are required. */
@@ -118,9 +128,9 @@ export interface PostinoOptionsInput {
   cluster?: PostinoClusterOptionsInput;
   dispatchAndClose?: boolean;
   /** Required: `enable` has no default and must be set explicitly. */
-  deadLetterQueue: PostinoQueueOptionInput;
+  deadLetterQueue: PostinoQueueOptionInput<PostinoDeadLetterEntry>;
   /** Required: `enable` has no default and must be set explicitly. */
-  errorQueue: PostinoQueueOptionInput;
+  errorQueue: PostinoQueueOptionInput<PostinoErrorQueueEntry>;
 }
 
 export const DEFAULT_CLUSTER_OPTIONS: Omit<PostinoClusterOptions, 'rootNodes'> = {

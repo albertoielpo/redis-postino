@@ -2,7 +2,7 @@ import { createClient } from 'redis';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveOptions } from '../src/index.js';
 import { PostinoQueue } from '../src/service-providers/postino-queue.service-provider.js';
-import { createdClients, createMockLogger, fakeCreateClient, resetFakeClients } from './helpers/fake-redis.js';
+import { createdClients, createMockLogger, fakeCreateClient, fakeStore, resetFakeClients } from './helpers/fake-redis.js';
 import { QUEUES, withQueues } from './helpers/options.js';
 
 vi.mock('redis', () => ({ createClient: vi.fn() }));
@@ -94,5 +94,125 @@ describe('PostinoQueue', () => {
     await queue.onApplicationShutdown();
     expect(client.close).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  describe('after shutdown (singleton reused, or a late dequeuer write)', () => {
+    it('still writes, but closes the connection right after: nothing keeps the process alive', async () => {
+      vi.useFakeTimers();
+      await queue.onApplicationShutdown();
+
+      await queue.addToQueue(queueOption, 'late', { retry: true });
+
+      expect(fakeStore.lists.get('dlq')).toEqual(['dlq:late']);
+      expect(createdClients).toHaveLength(1);
+      expect(createdClients[0].close).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0); // no idle timer either
+    });
+
+    it('closes only when the last concurrent operation is done', async () => {
+      await queue.addToQueue(queueOption, 'a', {});
+      await queue.onApplicationShutdown();
+
+      await Promise.all([queue.getEntry('dlq:a'), queue.listLength('dlq'), queue.readKeys('dlq', 0, -1)]);
+
+      const reopened = createdClients[1];
+      expect(reopened.get).toHaveBeenCalledTimes(1);
+      expect(reopened.close).toHaveBeenCalledTimes(1);
+    });
+
+    it('a recreated application keeps working: every later write succeeds', async () => {
+      await queue.onApplicationShutdown();
+
+      await queue.addToQueue(queueOption, '1', {});
+      await queue.addToQueue(queueOption, '2', {});
+
+      expect(fakeStore.lists.get('dlq')).toEqual(['dlq:1', 'dlq:2']);
+      createdClients.forEach((client) => expect(client.isOpen).toBe(false));
+    });
+  });
+
+  describe('dequeuer primitives', () => {
+    beforeEach(async () => {
+      await queue.addToQueue(queueOption, 'a', { retry: true });
+      await queue.addToQueue(queueOption, 'b', { retry: false });
+    });
+
+    it('reads the list references', async () => {
+      await expect(queue.readKeys('dlq', 0, 0)).resolves.toEqual(['dlq:a']);
+      await expect(queue.readKeys('dlq', 0, 9)).resolves.toEqual(['dlq:a', 'dlq:b']);
+    });
+
+    it('reads an entry: parsed, null when expired, undefined when not JSON', async () => {
+      fakeStore.strings.set('dlq:bad', '{');
+
+      await expect(queue.getEntry('dlq:a')).resolves.toEqual({ retry: true });
+      await expect(queue.getEntry('dlq:gone')).resolves.toBeNull();
+      await expect(queue.getEntry('dlq:bad')).resolves.toBeUndefined();
+    });
+
+    it('removeReference returns true only for the caller that removed it (claim)', async () => {
+      const results = await Promise.all([queue.removeReference('dlq', 'dlq:a'), queue.removeReference('dlq', 'dlq:a')]);
+
+      expect(results.sort()).toEqual([false, true]);
+      expect(fakeStore.lists.get('dlq')).toEqual(['dlq:b']);
+      expect(fakeStore.strings.has('dlq:a')).toBe(true);
+    });
+
+    it('requeue rewrites the entry with a fresh TTL and pushes it to the tail', async () => {
+      await queue.removeReference('dlq', 'dlq:a');
+      createdClients[0].multiCalls.length = 0;
+
+      await queue.requeue(queueOption, 'dlq:a', { retry: true, attempts: 1 });
+
+      expect(createdClients[0].multiCalls).toEqual([
+        ['setEx', 'dlq:a', 100, JSON.stringify({ retry: true, attempts: 1 })],
+        ['rPush', 'dlq', 'dlq:a'],
+        ['expire', 'dlq', 100],
+      ]);
+      expect(fakeStore.lists.get('dlq')).toEqual(['dlq:b', 'dlq:a']);
+    });
+
+    it('updateEntry keeps the TTL and does not touch the list', async () => {
+      await queue.updateEntry('dlq:a', { retry: false });
+
+      expect(createdClients[0].set).toHaveBeenCalledWith('dlq:a', JSON.stringify({ retry: false }), { expiration: 'KEEPTTL', condition: 'XX' });
+      expect(fakeStore.lists.get('dlq')).toEqual(['dlq:a', 'dlq:b']);
+    });
+
+    it('listLength returns the number of references', async () => {
+      await expect(queue.listLength('dlq')).resolves.toBe(2);
+      await expect(queue.listLength('none')).resolves.toBe(0);
+    });
+
+    it('pushReference pushes the reference back to the tail without touching the entry', async () => {
+      await queue.removeReference('dlq', 'dlq:a');
+      createdClients[0].multiCalls.length = 0;
+
+      await queue.pushReference('dlq', 'dlq:a');
+
+      expect(fakeStore.lists.get('dlq')).toEqual(['dlq:b', 'dlq:a']);
+      expect(createdClients[0].multiCalls).toEqual([]);
+      expect(createdClients[0].set).not.toHaveBeenCalled();
+    });
+
+    it('updateEntry does not recreate an entry that expired (XX)', async () => {
+      fakeStore.strings.delete('dlq:a');
+
+      await queue.updateEntry('dlq:a', { retry: false });
+
+      expect(fakeStore.strings.has('dlq:a')).toBe(false);
+    });
+
+    it('deleteEntry deletes the key', async () => {
+      await queue.deleteEntry('dlq:a');
+
+      expect(fakeStore.strings.has('dlq:a')).toBe(false);
+    });
+
+    it('throws on Redis errors (unlike addToQueue)', async () => {
+      createdClients[0].get.mockRejectedValueOnce(new Error('down'));
+
+      await expect(queue.getEntry('dlq:a')).rejects.toThrow('down');
+    });
   });
 });

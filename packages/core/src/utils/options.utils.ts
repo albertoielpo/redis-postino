@@ -10,6 +10,7 @@ import type {
   PostinoRawClusterOptions,
 } from '../types/options.type.js';
 import { DEFAULT_CLUSTER_OPTIONS, DEFAULT_OPTIONS } from '../types/options.type.js';
+import { DEFAULT_DEQUEUE_OPTIONS, type PostinoDequeueOption, type PostinoDequeueOptionInput, type PostinoQueueName } from '../types/queue.type.js';
 
 function resolveClusterOptions(input: PostinoOptionsInput['cluster']): PostinoClusterOptions | undefined {
   if (!input) {
@@ -27,20 +28,58 @@ function resolveClusterOptions(input: PostinoOptionsInput['cluster']): PostinoCl
   };
 }
 
-function resolveQueueOption(key: 'deadLetterQueue' | 'errorQueue', input: PostinoOptionsInput[typeof key] | undefined): PostinoQueueOption {
+/** Largest delay `setTimeout` accepts: Node turns a bigger one into 1 ms. */
+export const MAX_TIMER_DELAY_MS = 2147483647;
+
+function assertInteger(key: string, name: string, value: unknown, min: number, max = Number.MAX_SAFE_INTEGER) {
+  if (!Number.isInteger(value) || (value as number) < min || (value as number) > max) {
+    throw new Error(`Invalid ${key}.dequeue options: '${name}' must be an integer between ${min} and ${max}`);
+  }
+}
+
+function resolveDequeueOption(key: PostinoQueueName, queueEnabled: boolean, input: PostinoDequeueOptionInput | undefined): PostinoDequeueOption | undefined {
+  if (input === undefined) {
+    return undefined;
+  }
+
+  if (typeof input?.enable !== 'boolean') {
+    throw new Error(`Invalid ${key}.dequeue options: 'enable' is required and must be a boolean`);
+  }
+
+  if (input.enable && !queueEnabled) {
+    throw new Error(`Invalid ${key}.dequeue options: the dequeuer requires the queue to be enabled (${key}.enable: true)`);
+  }
+
+  const dequeue: PostinoDequeueOption = { ...DEFAULT_DEQUEUE_OPTIONS, ...input };
+  if (dequeue.exec !== 'auto' && typeof dequeue.exec !== 'function') {
+    throw new Error(`Invalid ${key}.dequeue options: 'exec' must be 'auto' or a function`);
+  }
+
+  assertInteger(key, 'intervalMs', dequeue.intervalMs, 1, MAX_TIMER_DELAY_MS);
+  assertInteger(key, 'batchSize', dequeue.batchSize, 1);
+  assertInteger(key, 'maxAttempts', dequeue.maxAttempts, 1);
+  assertInteger(key, 'execTimeoutMs', dequeue.execTimeoutMs, 0, MAX_TIMER_DELAY_MS);
+  return dequeue;
+}
+
+function resolveQueueOption(key: PostinoQueueName, input: PostinoOptionsInput[typeof key] | undefined): PostinoQueueOption {
   if (typeof input?.enable !== 'boolean') {
     throw new Error(`Invalid ${key} options: 'enable' is required and must be a boolean`);
   }
 
+  const { dequeue: dequeueInput, ...queueInput } = input;
+  const dequeue = resolveDequeueOption(key, input.enable, dequeueInput);
+
   return {
     ...DEFAULT_OPTIONS[key],
-    ...input,
+    ...queueInput,
+    ...(dequeue ? { dequeue } : {}),
   };
 }
 
 /**
  * Applies the defaults to the user options. Nested objects are merged, not replaced.
- * Throws if `deadLetterQueue.enable` or `errorQueue.enable` is not set.
+ * Throws if `deadLetterQueue.enable` or `errorQueue.enable` is not set, or if a `dequeue` option is invalid.
  */
 export function resolveOptions(input: PostinoOptionsInput): PostinoOptions {
   // validated first, so a missing input gets the explicit error instead of a TypeError

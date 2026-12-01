@@ -7,6 +7,8 @@ export interface PostinoPublishDto<T> {
 export interface PostinoMessage<T> {
   id: string; // unique id (crypto.randomUUID)
   data: T;
+  /** Present (and `true`) only for retryable unicast messages: copied into the error queue entry if the handler fails. */
+  retryable?: true;
 }
 
 export interface PostinoPublishResult {
@@ -16,16 +18,14 @@ export interface PostinoPublishResult {
 
 export interface PostinoPublishOptions {
   /**
-   * Flags the message as safe to re-publish if it ends up in the dead letter queue.
-   * It is stored as `retry` in the DLQ entry: `{ channel, message, retry }`.
+   * Flags the message as safe to process again (the handler must be idempotent). Ignored when `broadcast` is true.
+   * - If it cannot be delivered, it is stored in the dead letter queue as `{ channel, message, retry: true }`.
+   * - It is also sent on the wire (`{ id, data, retryable: true }`): if the subscriber handler throws,
+   *   the error queue entry is stored with `retry: true`.
    *
-   * It has no effect unless:
-   * 1. the dead letter queue is enabled (`deadLetterQueue.enable: true`). Only the DLQ carries this flag:
-   *    the error queue (`errorQueue`) stores subscriber handler failures and does not record it.
-   * 2. a retry job reads the DLQ. No such job ships with Postino yet: for now it has to be implemented
-   *    separately (read the DLQ entries and re-publish the ones with `retry: true`).
-   *
-   * Nothing is ever retried automatically. Ignored when `broadcast` is true (broadcasts never go to the DLQ).
+   * Retryable entries are processed automatically only when the dequeuer is enabled on that queue
+   * (`deadLetterQueue.dequeue` / `errorQueue.dequeue`) and running (see `PostinoDequeuer`).
+   * Otherwise nothing is retried: the entries expire after the queue TTL.
    * @default false
    */
   retryable?: boolean;

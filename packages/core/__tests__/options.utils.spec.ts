@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_OPTIONS } from '../src/index.js';
+import { DEFAULT_DEQUEUE_OPTIONS, DEFAULT_OPTIONS } from '../src/index.js';
 import { buildReconnectStrategy, resolveOptions, toRedisClientOptions } from '../src/utils/options.utils.js';
 import { withQueues } from './helpers/options.js';
 
@@ -45,6 +45,52 @@ describe('resolveOptions', () => {
     expect(options.deadLetterQueue).toEqual({ ...DEFAULT_OPTIONS.deadLetterQueue, enable: true, name: 'redis-comm-dlq' });
     expect(options.errorQueue).toEqual({ ...DEFAULT_OPTIONS.errorQueue, enable: false, ttlInSeconds: 60 });
     expect(options.dispatchAndClose).toBe(true);
+  });
+
+  it('omits dequeue when it is not configured', () => {
+    const options = resolveOptions(withQueues());
+
+    expect(options.deadLetterQueue).not.toHaveProperty('dequeue');
+    expect(options.errorQueue).not.toHaveProperty('dequeue');
+  });
+
+  it('applies the dequeue defaults', () => {
+    const exec = () => undefined;
+    const options = resolveOptions({
+      deadLetterQueue: { enable: true, dequeue: { enable: true } },
+      errorQueue: { enable: true, dequeue: { enable: false, exec, maxAttempts: 2 } },
+    });
+
+    expect(options.deadLetterQueue.dequeue).toEqual({ ...DEFAULT_DEQUEUE_OPTIONS, enable: true });
+    expect(options.errorQueue.dequeue).toEqual({ ...DEFAULT_DEQUEUE_OPTIONS, enable: false, exec, maxAttempts: 2 });
+  });
+
+  it.each([
+    ['enable missing', { exec: 'auto' }, /'enable' is required/],
+    ['exec invalid', { enable: true, exec: 'manual' }, /'exec' must be 'auto' or a function/],
+    ['intervalMs 0', { enable: true, intervalMs: 0 }, /'intervalMs' must be an integer between 1 and 2147483647/],
+    ['intervalMs above the setTimeout limit', { enable: true, intervalMs: 3e9 }, /'intervalMs' must be an integer between 1 and 2147483647/],
+    ['batchSize not an integer', { enable: true, batchSize: 1.5 }, /'batchSize' must be an integer between 1/],
+    ['maxAttempts negative', { enable: true, maxAttempts: -1 }, /'maxAttempts' must be an integer between 1/],
+    ['execTimeoutMs negative', { enable: true, execTimeoutMs: -1 }, /'execTimeoutMs' must be an integer between 0 and 2147483647/],
+    ['execTimeoutMs above the setTimeout limit', { enable: true, execTimeoutMs: 2147483648 }, /'execTimeoutMs' must be an integer between 0/],
+  ])('throws on invalid dequeue options: %s', (_, dequeue, error) => {
+    expect(() => resolveOptions({ deadLetterQueue: { enable: true, dequeue: dequeue as any }, errorQueue: { enable: true } })).toThrow(error);
+  });
+
+  it('accepts the boundaries: intervalMs 2147483647, execTimeoutMs 0 (disabled)', () => {
+    const options = resolveOptions({
+      deadLetterQueue: { enable: true, dequeue: { enable: true, intervalMs: 2147483647, execTimeoutMs: 0 } },
+      errorQueue: { enable: true },
+    });
+
+    expect(options.deadLetterQueue.dequeue).toMatchObject({ intervalMs: 2147483647, execTimeoutMs: 0 });
+  });
+
+  it('throws when the dequeuer is enabled on a disabled queue', () => {
+    expect(() => resolveOptions({ deadLetterQueue: { enable: true }, errorQueue: { enable: false, dequeue: { enable: true } } })).toThrow(
+      /errorQueue.dequeue options: the dequeuer requires the queue to be enabled/,
+    );
   });
 
   it('does not mutate the defaults', () => {

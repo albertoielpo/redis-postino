@@ -47,8 +47,8 @@ export class PostinoPublisher {
    * Never throws. When a unicast message cannot be delivered it is added to the dead letter queue.
    * In cluster mode the subscribers are discovered on every node and each message is published through
    * the node its subscriber is connected to (see `discoverSubscriberChannels`).
-   * @param options `retryable` (see {@link PostinoPublishOptions.retryable}: needs the DLQ enabled and a retry job
-   * you implement separately) and `broadcast`
+   * @param options `retryable` (see {@link PostinoPublishOptions.retryable}: processed again only by the dequeuer)
+   * and `broadcast`
    */
   public async publish<T>(dto: PostinoPublishDto<T>, options?: PostinoPublishOptions): Promise<PostinoPublishResult>;
   /** @deprecated use `publish(dto, { retryable, broadcast })` */
@@ -58,14 +58,32 @@ export class PostinoPublisher {
     optionsOrRetry?: PostinoPublishOptions | boolean,
     legacyBroadcast?: boolean,
   ): Promise<PostinoPublishResult> {
-    const { retryable, broadcast } = toPublishOptions(optionsOrRetry, legacyBroadcast);
+    return this.dispatch(dto, toPublishOptions(optionsOrRetry, legacyBroadcast), true);
+  }
+
+  /**
+   * @internal Used by the dequeuer: re-publishes a dead letter queue entry (unicast, retryable)
+   * without writing a new DLQ entry on failure: the dequeuer re-queues the original entry and counts the attempts.
+   */
+  public async republish<T>(dto: PostinoPublishDto<T>): Promise<PostinoPublishResult> {
+    return this.dispatch(dto, { retryable: true, broadcast: false }, false);
+  }
+
+  private async dispatch<T>(
+    dto: PostinoPublishDto<T>,
+    { retryable, broadcast }: Required<PostinoPublishOptions>,
+    useDLQ: boolean,
+  ): Promise<PostinoPublishResult> {
     const { payload, channel } = dto;
     const messageId = randomUUID();
     const messageToPublish: PostinoMessage<T> = {
       id: messageId,
       data: payload,
+      // only when true: a non-retryable message keeps the original wire format. Ignored for broadcasts.
+      ...(retryable && !broadcast ? { retryable: true } : {}),
     };
     const serialized = JSON.stringify(messageToPublish);
+    const addToDLQ = useDLQ ? () => this.addToDLQ(messageId, dto, retryable) : async () => undefined;
 
     let redisInstance: PostinoRedisConnection | undefined;
     try {
@@ -76,11 +94,11 @@ export class PostinoPublisher {
         return await this.broadcast(messageId, channel, subscribers, serialized);
       }
 
-      return await this.unicast(messageId, dto, subscribers, serialized, retryable);
+      return await this.unicast(messageId, dto, subscribers, serialized, addToDLQ);
     } catch (err) {
       this.logger.error(`MessageId: ${messageId} | Publish on channel ${channel} failed: ${err}`);
       if (!broadcast) {
-        await this.addToDLQ(messageId, dto, retryable);
+        await addToDLQ();
       }
 
       return {
@@ -121,13 +139,13 @@ export class PostinoPublisher {
     dto: PostinoPublishDto<T>,
     subscribers: PostinoSubscriberChannel[],
     serialized: string,
-    retryable: boolean,
+    addToDLQ: () => Promise<unknown>,
   ): Promise<PostinoPublishResult> {
     const { channel } = dto;
     this.logger.debug(`MessageId: ${messageId} | Adding message on channel ${channel} with ${subscribers.length} subscribers...`);
     if (!subscribers.length) {
       this.logger.error(`MessageId: ${messageId} | No active subscribers for channel: ${channel}`);
-      await this.addToDLQ(messageId, dto, retryable);
+      await addToDLQ();
       return {
         success: false,
         error: `MessageId: ${messageId} | No active subscribers for channel: ${channel}`,
@@ -153,7 +171,7 @@ export class PostinoPublisher {
     }
 
     this.logger.error(`MessageId: ${messageId} | Message delivery failed on every subscriber. Adding message ${messageId} to dead letter queue...`);
-    await this.addToDLQ(messageId, dto, retryable);
+    await addToDLQ();
 
     return {
       success: false,

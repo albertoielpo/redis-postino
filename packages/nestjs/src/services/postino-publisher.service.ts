@@ -9,8 +9,8 @@ export class PostinoPublisherService implements OnApplicationShutdown {
 
   /**
    * Publish a message. Never throws.
-   * @param options `retryable` (see {@link PostinoPublishOptions.retryable}: needs the DLQ enabled and a retry job
-   * you implement separately) and `broadcast`
+   * @param options `retryable` (see {@link PostinoPublishOptions.retryable}: processed again only by the dequeuer)
+   * and `broadcast`
    */
   public async publish<T>(dto: PostinoPublishDto<T>, options?: PostinoPublishOptions): Promise<PostinoPublishResult>;
   /** @deprecated use `publish(dto, { retryable, broadcast })` */
