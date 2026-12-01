@@ -38,8 +38,11 @@
     "test:cov": "vitest run --coverage",
     "audit:prod": "npm audit --omit=dev"
   },
-  "dependencies": {
+  "devDependencies": {
     "redis": "~6.4.0"
+  },
+  "peerDependencies": {
+    "redis": ">=6.4.0 <7.0.0"
   },
   "publishConfig": {
     "access": "public",
