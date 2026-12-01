@@ -25,9 +25,10 @@ export class PostinoSubscriber<T = object> {
   public static readonly HEALING_DELAY_MS = 5000;
   public static readonly HEALING_MAX_DELAY_MS = 60000;
 
-  private redis: PostinoRedisConnection;
+  /** Created on the first `subscribe()`: an instance that never subscribes (e.g. publish-only app) opens no connection. */
+  private redis?: PostinoRedisConnection;
   /** Resolves to `true` once connected, `false` if the connection attempt failed (healing is then scheduled). Never rejects. */
-  private ready: Promise<boolean>;
+  private ready?: Promise<boolean>;
 
   private readonly INSTANCE_ID: string = randomUUID();
   private readonly subscriberExecution = new Map<string, PostinoMessageHandler<T>>();
@@ -50,10 +51,6 @@ export class PostinoSubscriber<T = object> {
     this.options = options;
     this.queueService = PostinoQueueFactory.getInstance(options, this.logger);
     this.errorQueueOption = options.errorQueue;
-    const { client, ready } = this.initConnection();
-    this.redis = client;
-    this.ready = ready;
-    this.startClusterWatchdog();
   }
 
   /**
@@ -63,11 +60,16 @@ export class PostinoSubscriber<T = object> {
    */
   public async subscribe(channel: string, execute: PostinoMessageHandler<T>): Promise<boolean> {
     try {
+      if (this.shuttingDown) {
+        this.logger.warn(`Subscriber shut down. Channel ${channel} not subscribed.`);
+        return false;
+      }
+
       this.logger.log(`Subscribing to channel ${channel}`);
       const subscribeChannel = getSubscribeChannel(channel, this.INSTANCE_ID, this.logger);
       this.subscriberExecution.set(channel, execute);
 
-      if (!(await this.ready)) {
+      if (!(await this.ensureConnection())) {
         this.logger.warn(`Redis subscriber not connected. Channel ${channel} will be subscribed when the connection heals.`);
         return false;
       }
@@ -88,11 +90,11 @@ export class PostinoSubscriber<T = object> {
   public async onApplicationShutdown() {
     this.shuttingDown = true;
     clearTimeout(this.healingTimer);
-    clearInterval(this.watchdogTimer);
+    clearTimeout(this.watchdogTimer);
 
     try {
       this.logger.log(`Application shutdown. Unsubscribe and close subscriber Redis connection...`);
-      if (this.subscriberExecution.size && this.redis.isReady) {
+      if (this.subscriberExecution.size && this.redis?.isReady) {
         const instanceChannels = [...this.subscriberExecution.keys()].map((channel) => getSubscribeChannel(channel, this.INSTANCE_ID, this.logger));
         try {
           await this.redis.unsubscribe(instanceChannels);
@@ -165,15 +167,31 @@ export class PostinoSubscriber<T = object> {
   }
 
   /**
+   * Opens the connection (and starts the cluster watchdog) on the first call, then returns the current connection state.
+   * The caller must not call it after shutdown.
+   */
+  private ensureConnection(): Promise<boolean> {
+    if (!this.ready) {
+      const { client, ready } = this.initConnection();
+      this.redis = client;
+      this.ready = ready;
+      this.startClusterWatchdog();
+    }
+
+    return this.ready;
+  }
+
+  /**
    * node-redis exposes the same `subscribe` on both the standalone and the cluster client,
    * but TypeScript cannot call it through the union.
    */
   private async redisSubscribe(subscribeChannels: string | string[]) {
-    if (isRedisCluster(this.redis)) {
-      return this.redis.subscribe(subscribeChannels, this.onMessage);
+    const redis = this.redis!;
+    if (isRedisCluster(redis)) {
+      return redis.subscribe(subscribeChannels, this.onMessage);
     }
 
-    return this.redis.subscribe(subscribeChannels, this.onMessage);
+    return redis.subscribe(subscribeChannels, this.onMessage);
   }
 
   private initConnection(): { client: PostinoRedisConnection; ready: Promise<boolean> } {
@@ -235,7 +253,7 @@ export class PostinoSubscriber<T = object> {
 
     this.healing = true;
     try {
-      this.redis.destroy();
+      this.redis?.destroy();
       const { client, ready } = this.initConnection();
       this.redis = client;
       this.ready = ready;
@@ -270,7 +288,24 @@ export class PostinoSubscriber<T = object> {
       return;
     }
 
-    this.watchdogTimer = setInterval(() => this.checkClusterHealth(), interval);
+    this.scheduleClusterWatchdog(interval);
+  }
+
+  /** Chained `setTimeout`: the next check is scheduled only after the current one ran. */
+  private scheduleClusterWatchdog(interval: number) {
+    if (this.shuttingDown) {
+      return;
+    }
+
+    this.watchdogTimer = setTimeout(() => {
+      try {
+        this.checkClusterHealth();
+      } catch (err) {
+        this.logger.error(`Redis cluster subscriber health check failed: ${err}`);
+      } finally {
+        this.scheduleClusterWatchdog(interval);
+      }
+    }, interval);
     // never keep the process alive because of the watchdog
     this.watchdogTimer.unref();
   }
@@ -287,7 +322,7 @@ export class PostinoSubscriber<T = object> {
     }
 
     const cluster = this.redis;
-    if (!isRedisCluster(cluster)) {
+    if (!cluster || !isRedisCluster(cluster)) {
       return;
     }
 

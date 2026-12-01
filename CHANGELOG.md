@@ -6,6 +6,7 @@
 
 - The `retryable` publish option is sent on the wire (`{ id, data, retryable: true }`, only when true and not broadcast); non-retryable messages keep the `{ id, data }` format.
 - Error queue entries also carry `channel` (the logical channel) and `retry` (the `retryable` flag of the message). Dead letter and error queue entries get `attempts` once the dequeuer re-queues them.
+- The subscriber connects to Redis on the first `subscribe()` instead of at construction (the cluster watchdog starts with it): an application without handlers (e.g. publish-only, or `PostinoModule` without `@PostinoSubscribe`) no longer keeps an idle subscriber connection. `subscribe()` after `onApplicationShutdown()` returns `false` without connecting.
 - `publish()` (core `PostinoPublisher`, Nest `PostinoPublisherService` and `PostinoChannel`) takes an options object: `publish(message, { retryable, broadcast })`. `retry` is renamed `retryable`. The positional `(retry, broadcast)` booleans are deprecated but still accepted. The DLQ entry keeps its `retry` field.
 
 ### Added

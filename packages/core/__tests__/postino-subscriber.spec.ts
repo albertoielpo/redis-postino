@@ -31,13 +31,53 @@ describe('PostinoSubscriber', () => {
     vi.restoreAllMocks();
   });
 
-  it('connects at construction with a client named after the instance', async () => {
+  it('opens no connection until the first subscribe', async () => {
     subscriber = new PostinoSubscriber(resolveOptions(QUEUES), logger);
     await flush();
 
+    expect(clientsOf('subscriber')).toHaveLength(0);
+    expect(subscriber.isSubscribed('orders')).toBe(false);
+    await expect(subscriber.execute('orders', {})).rejects.toThrow(/No handler registered/);
+  });
+
+  it('shuts down cleanly without ever connecting', async () => {
+    vi.useFakeTimers();
+    subscriber = new PostinoSubscriber(resolveOptions(QUEUES), logger);
+
+    await subscriber.onApplicationShutdown();
+
+    expect(clientsOf('subscriber')).toHaveLength(0);
+    expect(queue.onApplicationShutdown).toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('connects on the first subscribe with a client named after the instance, and reuses it afterwards', async () => {
+    subscriber = new PostinoSubscriber(resolveOptions(QUEUES), logger);
+
+    await subscriber.subscribe('orders', vi.fn());
+    await subscriber.subscribe('users', vi.fn());
+
     expect(clientsOf('subscriber')).toHaveLength(1);
-    expect(current().connect).toHaveBeenCalled();
+    expect(current().connect).toHaveBeenCalledTimes(1);
     expect(current().options.name).toBe(`postino:subscriber:${(subscriber as any).INSTANCE_ID}`);
+  });
+
+  it('shares one connection between concurrent first subscribes', async () => {
+    subscriber = new PostinoSubscriber(resolveOptions(QUEUES), logger);
+
+    await expect(Promise.all([subscriber.subscribe('orders', vi.fn()), subscriber.subscribe('users', vi.fn())])).resolves.toEqual([true, true]);
+
+    expect(clientsOf('subscriber')).toHaveLength(1);
+  });
+
+  it('never connects when subscribing after shutdown', async () => {
+    subscriber = new PostinoSubscriber(resolveOptions(QUEUES), logger);
+    await subscriber.onApplicationShutdown();
+
+    await expect(subscriber.subscribe('orders', vi.fn())).resolves.toBe(false);
+
+    expect(clientsOf('subscriber')).toHaveLength(0);
+    expect(subscriber.isSubscribed('orders')).toBe(false);
   });
 
   it('subscribes to the instance channel and runs the handler with the message data', async () => {
@@ -201,7 +241,7 @@ describe('PostinoSubscriber', () => {
   it('backs off when healing keeps failing', async () => {
     vi.useFakeTimers();
     subscriber = new PostinoSubscriber(resolveOptions(QUEUES), logger);
-    await vi.advanceTimersByTimeAsync(0);
+    await subscriber.subscribe('orders', vi.fn());
     vi.mocked(createClient).mockImplementation((opts: any) => {
       const client = fakeCreateClient(opts);
       client.connect.mockRejectedValue(new Error('down'));

@@ -127,6 +127,7 @@ export class OrdersSubscriber {
 - Handlers can be `async`; they are awaited.
 - Handlers are wrapped in a try/catch. A failure is logged and stored in the error queue. Don't catch errors yourself if you want them in the error queue.
 - Application bootstrap waits for the subscriptions. If Redis is unreachable, the handlers are subscribed as soon as the connection heals.
+- Without any `@PostinoSubscribe` handler the subscriber opens no Redis connection (publish-only application).
 
 ### 4. Dequeuer (optional)
 

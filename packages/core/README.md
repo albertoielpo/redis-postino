@@ -83,6 +83,7 @@ await subscriber.subscribe('orders', async (order: { id: number }) => {
 - Handlers can be `async`; they are awaited.
 - Handlers are wrapped in a try/catch. A failure is logged and stored in the error queue, and never stops the subscriber.
 - `subscribe()` never throws. It returns `true` when the Redis subscription is active. If Redis is unreachable the handler is still registered and is subscribed once the connection heals.
+- The subscriber connects to Redis on the first `subscribe()`: an instance that never subscribes (e.g. a publish-only application) opens no connection.
 
 ## Dequeuer
 
