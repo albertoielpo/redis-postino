@@ -21,8 +21,10 @@ For NestJS, use [`nestjs-redis-postino`](https://www.npmjs.com/package/nestjs-re
 ## Installation
 
 ```bash
-npm i redis-postino
+npm i redis-postino redis
 ```
+
+`redis` (node-redis `>=6.4.0 <7.0.0`) is a peer dependency: the library uses the copy installed by your project. npm 7+ installs it automatically when missing.
 
 ## How it works
 

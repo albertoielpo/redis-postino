@@ -4,6 +4,7 @@
 
 ### Changed
 
+- `redis` is a peer dependency (`>=6.4.0 <7.0.0`) of `redis-postino` instead of a dependency (`nestjs-redis-postino` gets it through `redis-postino`): the library uses the node-redis copy of the project, so an application on another 6.x minor no longer installs a second copy, and a version outside the range fails at install time.
 - `publish()` (core `PostinoPublisher`, Nest `PostinoPublisherService` and `PostinoChannel`) takes an options object: `publish(message, { retryable, broadcast })`. `retry` is renamed `retryable`: it only flags the DLQ entry for a retry job, which is not shipped yet and must be implemented separately. The positional `(retry, broadcast)` booleans are deprecated but still accepted. The DLQ entry keeps its `retry` field.
 
 ### Added
