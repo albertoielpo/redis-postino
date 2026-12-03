@@ -9,14 +9,17 @@
   "type": "module",
   "workspaces": [
     "packages/core",
-    "packages/nestjs"
+    "packages/nestjs",
+    "examples/core",
+    "examples/nestjs"
   ],
   "scripts": {
     "build": "lerna run build",
     "test": "lerna run test",
     "test:cov": "lerna run test:cov",
-    "lint": "eslint ./packages",
-    "lint:fix": "eslint ./packages --fix",
+    "lint": "eslint ./packages ./examples",
+    "lint:fix": "eslint ./packages ./examples --fix",
+    "typecheck:examples": "npm run typecheck -w examples/core -w examples/nestjs",
     "format": "prettier . --write",
     "prepare": "husky",
     "publish-all": "lerna run build && lerna publish",

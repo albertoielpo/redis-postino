@@ -1,0 +1,22 @@
+{
+  "name": "redis-postino-examples-core",
+  "private": true,
+  "description": "Runnable examples of redis-postino",
+  "type": "module",
+  "scripts": {
+    "01": "node src/01-publish-subscribe.ts",
+    "02": "node src/02-load-balancing.ts",
+    "03": "node src/03-broadcast.ts",
+    "04": "node src/04-dead-letter-queue.ts",
+    "05": "node src/05-error-queue.ts",
+    "06": "node src/06-dequeuer-auto.ts",
+    "07": "node src/07-dequeuer-custom-exec.ts",
+    "08": "node src/08-graceful-shutdown.ts",
+    "instance": "node src/instances/subscriber-instance.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "redis": "~6.4.0",
+    "redis-postino": "*"
+  }
+}

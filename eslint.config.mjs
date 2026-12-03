@@ -62,6 +62,19 @@ const prettierConfig = [
   },
 ];
 
+// The examples are demo scripts: they print to the console and run their steps one after the other on purpose
+const examplesOverride = [
+  {
+    name: 'examples/overrides',
+    files: ['examples/**/*.ts'],
+    rules: {
+      'no-console': 'off',
+      'no-await-in-loop': 'off',
+      'no-void': ['error', { allowAsStatement: true }],
+    },
+  },
+];
+
 const rulesOverride = [
   {
     rules: {
@@ -91,4 +104,6 @@ export default [
   ...prettierConfig,
   // Rules override
   ...rulesOverride,
+  // Examples override
+  ...examplesOverride,
 ];

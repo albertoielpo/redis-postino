@@ -32,6 +32,16 @@ cd ../my-project && npm i <path-to-this-repo>/packages/nestjs   # or packages/co
 
 Later builds are picked up without reinstalling. Remember to switch back to the published version afterwards.
 
+## Examples
+
+[`examples/`](examples/README.md) holds runnable examples against a real Redis (Docker Compose): one script per feature of `redis-postino` (unicast load balancing, broadcast, dead letter queue, error queue, dequeuer, graceful shutdown) and a NestJS worker service built with `nestjs-redis-postino`. They are private workspaces that use the local build of the packages, and they are not published.
+
+```bash
+npm i && npm run build
+docker compose -f examples/docker-compose.yml up -d
+npm run 01 -w examples/core   # see examples/README.md for the others
+```
+
 ## Commit guidelines
 
 The Husky `pre-commit` hook runs `npm run test`, `npm run format`, `npm run lint` and `git add --all`. The commit is blocked if any of them fails.
