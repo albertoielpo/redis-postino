@@ -20,10 +20,7 @@
     "format": "prettier . --write",
     "prepare": "husky",
     "publish-all": "lerna run build && lerna publish",
-    "audit:prod": "lerna run audit:prod",
-    "version:patch": "lerna version patch",
-    "version:minor": "lerna version minor",
-    "version:major": "lerna version major"
+    "audit:prod": "lerna run audit:prod"
   },
   "devDependencies": {
     "@eslint/compat": "~2.1.1",

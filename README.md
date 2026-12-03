@@ -1,6 +1,6 @@
 # redis-postino monorepo
 
-Redis pub/sub messaging for Node.js microservices: load-balanced at-most-once delivery, broadcast, dead letter queue and error queue, built on [node-redis](https://github.com/redis/node-redis).
+Redis pub/sub messaging for Node.js microservices: load-balanced at-most-once delivery, broadcast, dead letter queue and error queue (with an opt-in dequeuer that retries their entries), built on [node-redis](https://github.com/redis/node-redis).
 
 | Package                                             | Path              | Description                                                           |
 | --------------------------------------------------- | ----------------- | --------------------------------------------------------------------- |
@@ -9,7 +9,7 @@ Redis pub/sub messaging for Node.js microservices: load-balanced at-most-once de
 
 Requirements: Node.js >= 24.15, Redis >= 7.2 standalone, or Redis Cluster (**experimental**). The packages are ESM only.
 
-Migrating from the previous ioredis-based library? See [MIGRATION.md](MIGRATION.md).
+Release notes: [CHANGELOG.md](CHANGELOG.md), one file for both packages.
 
 ## Local development
 
@@ -52,6 +52,15 @@ Action: Commit message
 | Build    | Build process                 |
 | Upgrade  | Dependency update             |
 | Chore    | Refactor, tests, etc.         |
+
+## Release
+
+Both packages are always released together, with the same version (Lerna fixed mode).
+
+1. **Changelog first.** In `CHANGELOG.md`, add a section for the new version at the top: a bare `## x.y.z` heading (no date, no `Unreleased` section) with `### Changed`, `### Added` or `### Fixed` entries. Commit it. Nothing checks this for you.
+2. **Release:** `npm run publish-all`. It builds both packages, then `lerna publish` asks for the bump (patch, minor or major), updates both `package.json` files, commits `Version vx.y.z`, tags it, pushes, and publishes both packages to npm. To skip the prompt, pass the bump: `npm run publish-all -- minor`.
+
+`CHANGELOG.md` ships inside both npm packages: the `prepack` script of each package copies the root file into it (the copy is git-ignored). To check a package before publishing, run `npm pack --dry-run` in its folder.
 
 ## License
 

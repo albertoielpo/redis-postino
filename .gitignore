@@ -6,3 +6,4 @@ lib
 .nx/cache
 .nx
 lerna-debug.log
+packages/*/CHANGELOG.md

@@ -30,10 +30,12 @@
   },
   "files": [
     "lib",
+    "CHANGELOG.md",
     "!lib/**/*.map"
   ],
   "scripts": {
     "build": "rm -rf lib && tsc -p tsconfig.build.json",
+    "prepack": "cp ../../CHANGELOG.md .",
     "test": "vitest run",
     "test:cov": "vitest run --coverage",
     "audit:prod": "npm audit --omit=dev"

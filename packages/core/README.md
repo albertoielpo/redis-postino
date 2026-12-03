@@ -250,7 +250,7 @@ const publisher = PostinoPublisherFactory.getInstance(
 Each queue is a Redis list of keys. An entry is stored under the key `<queue>:<id>` (`{<queue>}:<id>` in cluster mode) with the configured TTL, and its key is pushed to the list `<queue>`.
 Redis deletes an expired entry key automatically, but **does not remove its key from the list**: skip keys whose value is gone.
 
-Dead letter queue entry:
+Dead letter queue entry (the type is exported as `PostinoDeadLetterEntry`):
 
 ```ts
 interface PostinoDeadLetterEntry<T> {
@@ -262,7 +262,7 @@ interface PostinoDeadLetterEntry<T> {
 }
 ```
 
-Error queue entry:
+Error queue entry (exported as `PostinoErrorQueueEntry`):
 
 ```ts
 interface PostinoErrorQueueEntry {
@@ -290,6 +290,10 @@ for (let key = await redis.lPop('postino-dlq'); key; key = await redis.lPop('pos
 }
 await redis.close();
 ```
+
+## Changelog
+
+See `CHANGELOG.md`, included in the package.
 
 ## License
 

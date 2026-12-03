@@ -22,6 +22,8 @@ NestJS module for [`redis-postino`](https://www.npmjs.com/package/redis-postino)
 npm i nestjs-redis-postino
 ```
 
+It installs [`redis-postino`](https://www.npmjs.com/package/redis-postino) and its peer dependency `redis` (node-redis `>=6.4.0 <7.0.0`). If your application already depends on `redis`, its version must be in that range.
+
 ## Quick start
 
 ### 1. Register the module once (it is global)
@@ -185,6 +187,10 @@ Details: [Dequeuer](https://www.npmjs.com/package/redis-postino#dequeuer).
 | `deadLetterQueue.dequeue` / `errorQueue.dequeue` | – (disabled)                                                         | `{ enable, exec: 'auto', intervalMs: 60000, batchSize: 100, maxAttempts: 5, execTimeoutMs: 30000 }`, see [Dequeuer](#4-dequeuer-optional) |
 
 The queue formats and a reader example are in the [`redis-postino` README](https://www.npmjs.com/package/redis-postino#queues), the cluster details (including the [things to know](https://www.npmjs.com/package/redis-postino#things-to-know) before enabling it) in its [Redis Cluster](https://www.npmjs.com/package/redis-postino#redis-cluster) section.
+
+## Changelog
+
+See `CHANGELOG.md`, included in the package.
 
 ## License
 
