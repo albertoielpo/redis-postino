@@ -40,8 +40,8 @@ export interface PostinoDequeueContext {
     /** The Redis key of the entry. */
     key: string;
     /**
-     * The id part of the key. DLQ: the id the message was published with. Error queue: the entry's own id
-     * (the published one is in `JSON.parse(entry.message).id`).
+     * The id the message was published with. For the DLQ it is the id part of `key`; an error queue entry has an
+     * id of its own in `key`. Falls back to the id part of `key` when the error queue message carries no id.
      */
     messageId: string;
     /** 1-based number of this attempt. */

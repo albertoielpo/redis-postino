@@ -322,6 +322,18 @@ describe("PostinoDequeuer", () => {
             expect(publisher.republish).not.toHaveBeenCalled();
         });
 
+        it("gets the published message id for an error queue entry, the entry id is in the key", async () => {
+            const exec = vi.fn();
+            const key = seed(EQ, "a", eqEntry(true));
+
+            await create(undefined, { enable: true, exec }).drain("errorQueue");
+
+            expect(exec).toHaveBeenCalledWith(
+                expect.anything(),
+                expect.objectContaining({ key, messageId: "m" })
+            );
+        });
+
         it("a rejection means failure", async () => {
             const key = seed(EQ, "a", eqEntry(true));
 

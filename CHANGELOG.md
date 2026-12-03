@@ -20,7 +20,7 @@ All notable changes to `redis-postino` and `nestjs-redis-postino`. Both packages
     - after `onApplicationShutdown()` the queue still works (process-wide singleton) but closes its connection right after each operation, so a late write never keeps the process alive.
     - cluster: the dequeuer needs `useReplicas: false` (documented).
     - references of non-retryable, expired or unreadable entries are removed from the list.
-    - the logs show the id the message was published with, also for error queue entries, whose key has an id of its own: `MessageId: <published id> | Entry <queue>:<entry id> ...` in the dequeuer, `MessageId: <published id> | Adding message <entry id> to <queue> queue` in the subscriber. `context.messageId` stays the id part of the key.
+    - the logs show the id the message was published with, also for error queue entries, whose key has an id of its own: `MessageId: <published id> | Entry <queue>:<entry id> ...` in the dequeuer, `MessageId: <published id> | Adding message <entry id> to <queue> queue` in the subscriber. `context.messageId` of a custom `exec` is the published id too.
     - core: `PostinoDequeuerFactory`; NestJS: `PostinoDequeuerService`, started on bootstrap and exported by `PostinoModule`.
 - Exported types for the queue entries: `PostinoDeadLetterEntry`, `PostinoErrorQueueEntry`.
 - `CHANGELOG.md` is included in both npm packages.

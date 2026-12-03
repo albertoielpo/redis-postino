@@ -360,7 +360,7 @@ export class PostinoDequeuer {
                 : "lost";
         }
 
-        // logs: the published message id (the entry id is in the key)
+        // the published message id, for the logs and the exec context (the entry id is in the key)
         const messageId = originalMessageId(queue, entry, keyId);
 
         if (entry.retry !== true) {
@@ -414,7 +414,7 @@ export class PostinoDequeuer {
         const context: PostinoDequeueContext = {
             queue,
             key,
-            messageId: keyId,
+            messageId,
             attempt,
             maxAttempts: dequeue.maxAttempts,
             logger: this.logger
@@ -428,7 +428,6 @@ export class PostinoDequeuer {
                 dequeue,
                 key,
                 claimed,
-                messageId,
                 context,
                 err
             );
@@ -454,8 +453,7 @@ export class PostinoDequeuer {
         dequeue: PostinoDequeueOption,
         key: string,
         entry: QueueEntry,
-        messageId: string,
-        { attempt }: PostinoDequeueContext,
+        { messageId, attempt }: PostinoDequeueContext,
         err: unknown
     ): Promise<KeyOutcome> {
         if (attempt < dequeue.maxAttempts) {
