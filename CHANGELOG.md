@@ -24,15 +24,12 @@ All notable changes to `redis-postino` and `nestjs-redis-postino`. Both packages
     - core: `PostinoDequeuerFactory`; NestJS: `PostinoDequeuerService`, started on bootstrap and exported by `PostinoModule`.
 - Exported types for the queue entries: `PostinoDeadLetterEntry`, `PostinoErrorQueueEntry`.
 - `CHANGELOG.md` is included in both npm packages.
+- Runnable examples in `examples/` (private workspaces, not published, built against the local packages, Redis via Docker Compose): `examples/core` has one script per feature of `redis-postino` (publish/subscribe, load balancing, broadcast, dead letter queue, error queue, dequeuer `'auto'` and custom `exec`, graceful shutdown); `examples/nestjs` is a worker service built with `nestjs-redis-postino`. See `examples/README.md`.
+- `PUBLISH_PRIVATE_REGISTRY.md`: publishing both packages to a private registry (e.g. Verdaccio) under your own scope, without changing `packages/*/package.json`.
 
 ### Fixed
 
 - `subscribe()` (core `PostinoSubscriber`, Nest `PostinoSubscriberService`) accepts a handler typed with its own payload, e.g. `subscribe('orders', (order: Order) => ...)` or `subscribe<Order>('orders', handler)`: the subscriber was typed `PostinoSubscriber<object>`, so under `strict` only `(message: object) => ...` compiled. Types only, no runtime change.
-
-### Documentation
-
-- Runnable examples in `examples/` (private workspaces, not published, built against the local packages, Redis via Docker Compose): `examples/core` has one script per feature of `redis-postino` (publish/subscribe, load balancing, broadcast, dead letter queue, error queue, dequeuer `'auto'` and custom `exec`, graceful shutdown); `examples/nestjs` is a worker service built with `nestjs-redis-postino`. See `examples/README.md`.
-- `PUBLISH_PRIVATE_REGISTRY.md`: publishing both packages to a private registry (e.g. Verdaccio) under your own scope, without changing `packages/*/package.json`.
 
 ## 1.1.1
 
