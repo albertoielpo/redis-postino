@@ -49,8 +49,6 @@ Run them from the root with `npm run <nn> -w examples/core`, or from `examples/c
   ...
 ```
 
-Note: the subscriber is typed `PostinoSubscriber<object>`, so a handler declared as `(order: Order) => ...` does not compile under `strict`. The examples take `message` and narrow it (`const order = message as Order`).
-
 ### 02 — Load balancing
 
 ```

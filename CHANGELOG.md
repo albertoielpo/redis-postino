@@ -24,6 +24,10 @@ All notable changes to `redis-postino` and `nestjs-redis-postino`. Both packages
 - Exported types for the queue entries: `PostinoDeadLetterEntry`, `PostinoErrorQueueEntry`.
 - `CHANGELOG.md` is included in both npm packages.
 
+### Fixed
+
+- `subscribe()` (core `PostinoSubscriber`, Nest `PostinoSubscriberService`) accepts a handler typed with its own payload, e.g. `subscribe('orders', (order: Order) => ...)` or `subscribe<Order>('orders', handler)`: the subscriber was typed `PostinoSubscriber<object>`, so under `strict` only `(message: object) => ...` compiled. Types only, no runtime change.
+
 ## 1.1.1
 
 ### Changed

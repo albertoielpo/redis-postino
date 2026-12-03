@@ -20,9 +20,7 @@ const subscriber = PostinoSubscriberFactory.getInstance(options, logger);
 const publisher = PostinoPublisherFactory.getInstance(options, logger);
 
 step('Subscribe to "ex01-greetings"');
-const subscribed = await subscriber.subscribe('ex01-greetings', async (message) => {
-  // the subscriber is typed PostinoSubscriber<object>: narrow the payload yourself
-  const greeting = message as Greeting;
+const subscribed = await subscriber.subscribe('ex01-greetings', async (greeting: Greeting) => {
   console.log(`  handler received #${greeting.n}: ${greeting.text}`);
 });
 console.log(`  subscribed: ${subscribed}`);

@@ -21,8 +21,7 @@ const options = exampleOptions('05');
 const subscriber = PostinoSubscriberFactory.getInstance(options, logger);
 const publisher = PostinoPublisherFactory.getInstance(options, logger);
 
-await subscriber.subscribe('ex05-payments', async (message) => {
-  const payment = message as Payment;
+await subscriber.subscribe('ex05-payments', async (payment: Payment) => {
   if (payment.amount < 0) throw new Error(`invalid amount ${payment.amount}`);
   console.log(`  handler processed payment ${payment.paymentId}`);
 });

@@ -21,8 +21,7 @@ const publisher = PostinoPublisherFactory.getInstance(options, logger);
 const subscriber = PostinoSubscriberFactory.getInstance(options, logger);
 const dequeuer = PostinoDequeuerFactory.getInstance(options, logger);
 
-await subscriber.subscribe('ex08-orders', async (message) => {
-  const order = message as { orderId: number };
+await subscriber.subscribe('ex08-orders', async (order: { orderId: number }) => {
   console.log(`  handled order ${order.orderId}`);
 });
 dequeuer.start();

@@ -35,8 +35,7 @@ dequeuer.start();
 await sleep(3000);
 step(`Subscribe after ${elapsed()}`);
 const delivered = new Promise<void>((resolve) => {
-  void subscriber.subscribe('ex06-orders', async (message) => {
-    const order = message as { orderId: number };
+  void subscriber.subscribe('ex06-orders', async (order: { orderId: number }) => {
     console.log(`  [${elapsed()}] handler received order ${order.orderId}, re-published by the dequeuer`);
     resolve();
   });
