@@ -46,13 +46,13 @@ Nothing in the repository is modified.
 - A Verdaccio user allowed to publish `@*/*` packages (the default Verdaccio
   config allows any authenticated user). Log in once:
 
-  ```sh
-  npm adduser --registry http://localhost:4873
-  # or, if the user already exists:
-  npm login --registry http://localhost:4873
-  ```
+    ```sh
+    npm adduser --registry http://localhost:4873
+    # or, if the user already exists:
+    npm login --registry http://localhost:4873
+    ```
 
-  The token is stored in `~/.npmrc` for `//localhost:4873/`, never in the repo.
+    The token is stored in `~/.npmrc` for `//localhost:4873/`, never in the repo.
 
 ## 1. Build and test
 
@@ -139,17 +139,17 @@ testing, either:
 
 - unpublish the existing version first:
 
-  ```sh
-  npm unpublish @<name>/redis-postino@<version> --registry http://localhost:4873
-  npm unpublish @<name>/nestjs-redis-postino@<version> --registry http://localhost:4873
-  ```
+    ```sh
+    npm unpublish @<name>/redis-postino@<version> --registry http://localhost:4873
+    npm unpublish @<name>/nestjs-redis-postino@<version> --registry http://localhost:4873
+    ```
 
 - or set a prerelease version **in the staged copy only**, before publishing
   (in both packages, and in the nestjs dependency range if needed):
 
-  ```sh
-  (cd "$STAGE/core" && npm pkg set version=1.1.1-dev.1)
-  ```
+    ```sh
+    (cd "$STAGE/core" && npm pkg set version=1.1.1-dev.1)
+    ```
 
 Never bump the version by editing `packages/*/package.json` for this purpose.
 
@@ -171,8 +171,8 @@ npm install @<name>/nestjs-redis-postino   # plus its peers: @nestjs/common @nes
 Import with the scoped names:
 
 ```ts
-import { PostinoPublisherFactory } from '@<name>/redis-postino';
-import { PostinoModule } from '@<name>/nestjs-redis-postino';
+import { PostinoPublisherFactory } from "@<name>/redis-postino";
+import { PostinoModule } from "@<name>/nestjs-redis-postino";
 ```
 
 Note: the READMEs shipped inside the packages still show the unscoped names

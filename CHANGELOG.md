@@ -14,13 +14,13 @@ All notable changes to `redis-postino` and `nestjs-redis-postino`. Both packages
 ### Added
 
 - **Dequeuer** (opt-in, `deadLetterQueue.dequeue` / `errorQueue.dequeue`): processes the retryable entries of the queues on a schedule (`setTimeout` chain, runs never overlap) or on demand (`drain()`).
-  - `exec: 'auto'`: the DLQ entry is re-published on its channel; the error queue entry is re-run by the local handler of the channel. Or a custom `(entry, context) => void | Promise<void>`.
-  - an entry is claimed with `LREM` and read again, so only one instance processes it, with up-to-date data; failures are re-queued with `attempts + 1` and `nextAttemptAt` (no instance retries before `intervalMs`) up to `maxAttempts`, then kept with `retry: false` (`SET ... KEEPTTL XX`).
-  - the Redis writes after a claim are tried 3 times; a run visits at most the references present when it started; `exec` is bounded by `execTimeoutMs` (default 30 s, `0` disables it); `intervalMs` is capped at 2147483647 (`setTimeout` limit).
-  - after `onApplicationShutdown()` the queue still works (process-wide singleton) but closes its connection right after each operation, so a late write never keeps the process alive.
-  - cluster: the dequeuer needs `useReplicas: false` (documented).
-  - references of non-retryable, expired or unreadable entries are removed from the list.
-  - core: `PostinoDequeuerFactory`; NestJS: `PostinoDequeuerService`, started on bootstrap and exported by `PostinoModule`.
+    - `exec: 'auto'`: the DLQ entry is re-published on its channel; the error queue entry is re-run by the local handler of the channel. Or a custom `(entry, context) => void | Promise<void>`.
+    - an entry is claimed with `LREM` and read again, so only one instance processes it, with up-to-date data; failures are re-queued with `attempts + 1` and `nextAttemptAt` (no instance retries before `intervalMs`) up to `maxAttempts`, then kept with `retry: false` (`SET ... KEEPTTL XX`).
+    - the Redis writes after a claim are tried 3 times; a run visits at most the references present when it started; `exec` is bounded by `execTimeoutMs` (default 30 s, `0` disables it); `intervalMs` is capped at 2147483647 (`setTimeout` limit).
+    - after `onApplicationShutdown()` the queue still works (process-wide singleton) but closes its connection right after each operation, so a late write never keeps the process alive.
+    - cluster: the dequeuer needs `useReplicas: false` (documented).
+    - references of non-retryable, expired or unreadable entries are removed from the list.
+    - core: `PostinoDequeuerFactory`; NestJS: `PostinoDequeuerService`, started on bootstrap and exported by `PostinoModule`.
 - Exported types for the queue entries: `PostinoDeadLetterEntry`, `PostinoErrorQueueEntry`.
 - `CHANGELOG.md` is included in both npm packages.
 
@@ -48,11 +48,11 @@ All notable changes to `redis-postino` and `nestjs-redis-postino`. Both packages
 ### Added
 
 - **Experimental** Redis Cluster support (`cluster` option) in `redis-postino` and `nestjs-redis-postino`:
-  - connections use a node-redis cluster client; `connection` / `clientOptions` are applied to every node.
-  - the publisher discovers subscribers on every node of the topology and publishes through the node each subscriber is connected to (`PUBLISH` replies only count local receivers in a cluster).
-  - the cluster topology is refreshed when some nodes cannot be queried, so subscribers on a newly promoted master are found after a failover.
-  - queue entries are hash-tagged (`{<queue>}:<id>`) so the `MULTI` writing entry and list does not fail with `CROSSSLOT`.
-  - subscriber watchdog (`cluster.healthCheckIntervalMs`) that heals a dead pub/sub connection, since node-redis does not emit `terminated` for clusters.
+    - connections use a node-redis cluster client; `connection` / `clientOptions` are applied to every node.
+    - the publisher discovers subscribers on every node of the topology and publishes through the node each subscriber is connected to (`PUBLISH` replies only count local receivers in a cluster).
+    - the cluster topology is refreshed when some nodes cannot be queried, so subscribers on a newly promoted master are found after a failover.
+    - queue entries are hash-tagged (`{<queue>}:<id>`) so the `MULTI` writing entry and list does not fail with `CROSSSLOT`.
+    - subscriber watchdog (`cluster.healthCheckIntervalMs`) that heals a dead pub/sub connection, since node-redis does not emit `terminated` for clusters.
 
 ## 1.0.0
 
@@ -67,12 +67,12 @@ Each of these has a `regression(...)` unit test so it cannot silently come back.
 - **Broadcast** lists the instance channels with `PUBSUB CHANNELS` and publishes to each of them, because `PUBLISH` does not support patterns. `regression(H3)`
 - **`MessageId:`** prefix in the delivery logs; the idle timer is cleared on shutdown. `regression(H4)`
 - **Connection self-healing** `regression(H5)`:
-  - the publisher reuses its connection and reconnects only when it is no longer usable;
-  - `safeQuit`: graceful `close()` with a 2 s timeout, then a forced `destroy()`;
-  - queue entries are namespaced as `<queue>:<id>`, and the idle close drops the connection;
-  - the subscriber recreates its connection when it is permanently closed and re-subscribes every channel;
-  - tuned defaults (keep-alive 5 s, connect timeout 5 s, command timeout 3 s, bounded reconnects);
-  - every shutdown is async, awaited and never throws.
+    - the publisher reuses its connection and reconnects only when it is no longer usable;
+    - `safeQuit`: graceful `close()` with a 2 s timeout, then a forced `destroy()`;
+    - queue entries are namespaced as `<queue>:<id>`, and the idle close drops the connection;
+    - the subscriber recreates its connection when it is permanently closed and re-subscribes every channel;
+    - tuned defaults (keep-alive 5 s, connect timeout 5 s, command timeout 3 s, bounded reconnects);
+    - every shutdown is async, awaited and never throws.
 - NestJS is a peer dependency expressed as a range; the core has no NestJS dependency.
 
 ### Fixed during the port

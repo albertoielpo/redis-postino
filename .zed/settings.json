@@ -1,0 +1,17 @@
+{
+    "format_on_save": "on",
+    "formatter": "prettier",
+    "code_actions_on_format": {
+        "source.organizeImports": true
+    },
+    "lsp": {
+        "typescript-language-server": {
+            "initialization_options": {
+                "preferences": {
+                    "importModuleSpecifierPreference": "relative",
+                    "importModuleSpecifierEnding": "js"
+                }
+            }
+        }
+    }
+}

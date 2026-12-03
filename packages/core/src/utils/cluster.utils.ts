@@ -1,31 +1,36 @@
-import type { PostinoLogger } from '../types/logger.type.js';
-import type { PostinoRedisCluster, PostinoRedisConnection } from '../types/redis-client.type.js';
+import type { PostinoLogger } from "../types/logger.type.js";
+import type {
+    PostinoRedisCluster,
+    PostinoRedisConnection
+} from "../types/redis-client.type.js";
 
 /** The subset of a node-redis client used to publish a message. */
 export interface PostinoPublishTarget {
-  publish(channel: string, message: string): Promise<unknown>;
+    publish(channel: string, message: string): Promise<unknown>;
 }
 
 /** An instance channel (`channel:instanceId`) and the connection to publish it through. */
 export interface PostinoSubscriberChannel {
-  channel: string;
-  target: PostinoPublishTarget;
+    channel: string;
+    target: PostinoPublishTarget;
 }
 
 /** `true` when the connection is a node-redis cluster client. */
-export function isRedisCluster(connection: PostinoRedisConnection): connection is PostinoRedisCluster {
-  return typeof (connection as PostinoRedisCluster).nodeClient === 'function';
+export function isRedisCluster(
+    connection: PostinoRedisConnection
+): connection is PostinoRedisCluster {
+    return typeof (connection as PostinoRedisCluster).nodeClient === "function";
 }
 
 /** `true` when `key` contains a valid Redis Cluster hash tag (`{...}` with a non-empty content). */
 export function hasHashTag(key: string) {
-  const start = key.indexOf('{');
-  if (start === -1) {
-    return false;
-  }
+    const start = key.indexOf("{");
+    if (start === -1) {
+        return false;
+    }
 
-  const end = key.indexOf('}', start + 1);
-  return end > start + 1;
+    const end = key.indexOf("}", start + 1);
+    return end > start + 1;
 }
 
 /**
@@ -35,12 +40,16 @@ export function hasHashTag(key: string) {
  *   (the `MULTI` writing both would otherwise fail with `CROSSSLOT`).
  *   When `name` already contains a hash tag the standalone format already shares the slot.
  */
-export function getQueueEntryKey(name: string, messageId: string, cluster: boolean) {
-  if (cluster && !hasHashTag(name)) {
-    return `{${name}}:${messageId}`;
-  }
+export function getQueueEntryKey(
+    name: string,
+    messageId: string,
+    cluster: boolean
+) {
+    if (cluster && !hasHashTag(name)) {
+        return `{${name}}:${messageId}`;
+    }
 
-  return `${name}:${messageId}`;
+    return `${name}:${messageId}`;
 }
 
 /**
@@ -52,34 +61,47 @@ export function getQueueEntryKey(name: string, messageId: string, cluster: boole
  * and the refresh is skipped if it is not available.
  * @returns `true` if the topology was refreshed
  */
-export async function refreshClusterTopology(cluster: PostinoRedisCluster, logger: PostinoLogger) {
-  // eslint-disable-next-line no-underscore-dangle -- node-redis internal, see above
-  const slots = (cluster as unknown as { _slots?: { rediscover?: () => Promise<void> } })._slots;
-  if (typeof slots?.rediscover !== 'function') {
-    logger.warn(`Redis cluster topology refresh is not supported by this node-redis version.`);
-    return false;
-  }
+export async function refreshClusterTopology(
+    cluster: PostinoRedisCluster,
+    logger: PostinoLogger
+) {
+    // eslint-disable-next-line no-underscore-dangle -- node-redis internal, see above
+    const slots = (
+        cluster as unknown as { _slots?: { rediscover?: () => Promise<void> } }
+    )._slots;
+    if (typeof slots?.rediscover !== "function") {
+        logger.warn(
+            `Redis cluster topology refresh is not supported by this node-redis version.`
+        );
+        return false;
+    }
 
-  try {
-    await slots.rediscover();
-    return true;
-  } catch (err) {
-    logger.error(`Redis cluster topology refresh failed: ${err}`);
-    return false;
-  }
+    try {
+        await slots.rediscover();
+        return true;
+    } catch (err) {
+        logger.error(`Redis cluster topology refresh failed: ${err}`);
+        return false;
+    }
 }
 
-async function queryClusterNodes(cluster: PostinoRedisCluster, pattern: string) {
-  const nodes = [...cluster.masters, ...cluster.replicas];
-  const settled = await Promise.allSettled(
-    nodes.map(async (node) => {
-      const client = await cluster.nodeClient(node);
-      const channels = await client.pubSubChannels(pattern);
-      return channels.map((channel) => ({ channel: String(channel), target: client }));
-    }),
-  );
+async function queryClusterNodes(
+    cluster: PostinoRedisCluster,
+    pattern: string
+) {
+    const nodes = [...cluster.masters, ...cluster.replicas];
+    const settled = await Promise.allSettled(
+        nodes.map(async (node) => {
+            const client = await cluster.nodeClient(node);
+            const channels = await client.pubSubChannels(pattern);
+            return channels.map((channel) => ({
+                channel: String(channel),
+                target: client
+            }));
+        })
+    );
 
-  return settled;
+    return settled;
 }
 
 /**
@@ -96,46 +118,58 @@ async function queryClusterNodes(cluster: PostinoRedisCluster, pattern: string) 
  * Throws only when no node could be queried.
  */
 export async function discoverSubscriberChannels(
-  connection: PostinoRedisConnection,
-  pattern: string,
-  logger: PostinoLogger,
+    connection: PostinoRedisConnection,
+    pattern: string,
+    logger: PostinoLogger
 ): Promise<PostinoSubscriberChannel[]> {
-  if (!isRedisCluster(connection)) {
-    const channels = await connection.pubSubChannels(pattern);
-    return channels.map((channel) => ({ channel: String(channel), target: connection }));
-  }
-
-  let settled = await queryClusterNodes(connection, pattern);
-  if (settled.some((result) => result.status === 'rejected')) {
-    logger.warn(`PUBSUB CHANNELS ${pattern} failed on some cluster nodes. Refreshing the cluster topology...`);
-    if (await refreshClusterTopology(connection, logger)) {
-      settled = await queryClusterNodes(connection, pattern);
+    if (!isRedisCluster(connection)) {
+        const channels = await connection.pubSubChannels(pattern);
+        return channels.map((channel) => ({
+            channel: String(channel),
+            target: connection
+        }));
     }
-  }
 
-  if (!settled.length) {
-    throw new Error(`Redis cluster topology is empty`);
-  }
-
-  const failures = settled.filter((result): result is PromiseRejectedResult => result.status === 'rejected');
-  if (failures.length === settled.length) {
-    throw new Error(`PUBSUB CHANNELS failed on every cluster node: ${failures[0].reason}`);
-  }
-
-  if (failures.length) {
-    logger.warn(`PUBSUB CHANNELS ${pattern} failed on ${failures.length}/${settled.length} cluster nodes: subscribers on those nodes are skipped.`);
-  }
-
-  const byChannel = new Map<string, PostinoSubscriberChannel>();
-  settled.forEach((result) => {
-    if (result.status === 'fulfilled') {
-      result.value.forEach((entry) => {
-        if (!byChannel.has(entry.channel)) {
-          byChannel.set(entry.channel, entry);
+    let settled = await queryClusterNodes(connection, pattern);
+    if (settled.some((result) => result.status === "rejected")) {
+        logger.warn(
+            `PUBSUB CHANNELS ${pattern} failed on some cluster nodes. Refreshing the cluster topology...`
+        );
+        if (await refreshClusterTopology(connection, logger)) {
+            settled = await queryClusterNodes(connection, pattern);
         }
-      });
     }
-  });
 
-  return [...byChannel.values()];
+    if (!settled.length) {
+        throw new Error(`Redis cluster topology is empty`);
+    }
+
+    const failures = settled.filter(
+        (result): result is PromiseRejectedResult =>
+            result.status === "rejected"
+    );
+    if (failures.length === settled.length) {
+        throw new Error(
+            `PUBSUB CHANNELS failed on every cluster node: ${failures[0].reason}`
+        );
+    }
+
+    if (failures.length) {
+        logger.warn(
+            `PUBSUB CHANNELS ${pattern} failed on ${failures.length}/${settled.length} cluster nodes: subscribers on those nodes are skipped.`
+        );
+    }
+
+    const byChannel = new Map<string, PostinoSubscriberChannel>();
+    settled.forEach((result) => {
+        if (result.status === "fulfilled") {
+            result.value.forEach((entry) => {
+                if (!byChannel.has(entry.channel)) {
+                    byChannel.set(entry.channel, entry);
+                }
+            });
+        }
+    });
+
+    return [...byChannel.values()];
 }

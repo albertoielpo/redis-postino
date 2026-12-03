@@ -40,24 +40,33 @@ Messages travel as JSON: `{ "id": "<uuid>", "data": <payload> }`, plus `"retryab
 ## Publish messages
 
 ```ts
-import { PostinoPublisherFactory } from 'redis-postino';
+import { PostinoPublisherFactory } from "redis-postino";
 
 const publisher = PostinoPublisherFactory.getInstance(
-  {
-    connection: { host: 'localhost', port: 6379 },
-    deadLetterQueue: { enable: true }, // required, no default
-    errorQueue: { enable: true }, // required, no default
-  },
-  console, // any logger with error/warn/debug and log or info
+    {
+        connection: { host: "localhost", port: 6379 },
+        deadLetterQueue: { enable: true }, // required, no default
+        errorQueue: { enable: true } // required, no default
+    },
+    console // any logger with error/warn/debug and log or info
 );
 
-const { success, error } = await publisher.publish({ channel: 'orders', payload: { id: 42 } });
+const { success, error } = await publisher.publish({
+    channel: "orders",
+    payload: { id: 42 }
+});
 
 // safe to process again if it ends up in the DLQ or in the error queue (see `retryable` below)
-await publisher.publish({ channel: 'orders', payload: { id: 43 } }, { retryable: true });
+await publisher.publish(
+    { channel: "orders", payload: { id: 43 } },
+    { retryable: true }
+);
 
 // deliver to every live instance
-await publisher.publish({ channel: 'cache-invalidation', payload: { key: 'user:1' } }, { broadcast: true });
+await publisher.publish(
+    { channel: "cache-invalidation", payload: { key: "user:1" } },
+    { broadcast: true }
+);
 ```
 
 `publish(dto, { retryable = false, broadcast = false })` **never throws**. It returns `{ success: boolean; error?: string }`.
@@ -70,15 +79,19 @@ It is ignored for broadcasts, which never go to the DLQ. The positional form `pu
 ## Subscribe to a channel
 
 ```ts
-import { PostinoSubscriberFactory } from 'redis-postino';
+import { PostinoSubscriberFactory } from "redis-postino";
 
 const subscriber = PostinoSubscriberFactory.getInstance(
-  { connection: { host: 'localhost' }, deadLetterQueue: { enable: true }, errorQueue: { enable: true } },
-  console,
+    {
+        connection: { host: "localhost" },
+        deadLetterQueue: { enable: true },
+        errorQueue: { enable: true }
+    },
+    console
 );
 
-await subscriber.subscribe('orders', async (order: { id: number }) => {
-  // handle the message
+await subscriber.subscribe("orders", async (order: { id: number }) => {
+    // handle the message
 });
 ```
 
@@ -92,20 +105,23 @@ await subscriber.subscribe('orders', async (order: { id: number }) => {
 The dequeuer processes the **retryable** entries of the dead letter queue and of the error queue. It is opt-in, per queue:
 
 ```ts
-import { PostinoDequeuerFactory, type PostinoOptionsInput } from 'redis-postino';
+import {
+    PostinoDequeuerFactory,
+    type PostinoOptionsInput
+} from "redis-postino";
 
 const options: PostinoOptionsInput = {
-  deadLetterQueue: { enable: true, dequeue: { enable: true } }, // exec: 'auto' (default)
-  errorQueue: {
-    enable: true,
-    dequeue: {
-      enable: true,
-      exec: async (entry, { attempt, maxAttempts }) => {
-        // your own processing: return = success, throw = failure
-      },
-      intervalMs: 30000,
-    },
-  },
+    deadLetterQueue: { enable: true, dequeue: { enable: true } }, // exec: 'auto' (default)
+    errorQueue: {
+        enable: true,
+        dequeue: {
+            enable: true,
+            exec: async (entry, { attempt, maxAttempts }) => {
+                // your own processing: return = success, throw = failure
+            },
+            intervalMs: 30000
+        }
+    }
 };
 
 const dequeuer = PostinoDequeuerFactory.getInstance(options, console);
@@ -161,44 +177,54 @@ The factories are process-wide singletons: the options passed to the first `getI
 
 ```ts
 interface PostinoOptionsInput {
-  connection?: {
-    host?: string; // default 'localhost'
-    port?: number; // default 6379
-    username?: string;
-    password?: string;
-    db?: number;
-    tls?: boolean | tls.ConnectionOptions;
-    connectTimeout?: number; // ms, default 5000
-    keepAlive?: number; // TCP keep-alive initial delay in ms, default 5000 (0 disables it)
-    commandTimeout?: number; // ms a command may wait to be sent (e.g. while reconnecting), default 3000 (0 disables it)
-    reconnect?: {
-      maxAttempts?: number; // default 10
-      delayMs?: number; // linear backoff step, default 1000 (attempt n waits n * delayMs)
+    connection?: {
+        host?: string; // default 'localhost'
+        port?: number; // default 6379
+        username?: string;
+        password?: string;
+        db?: number;
+        tls?: boolean | tls.ConnectionOptions;
+        connectTimeout?: number; // ms, default 5000
+        keepAlive?: number; // TCP keep-alive initial delay in ms, default 5000 (0 disables it)
+        commandTimeout?: number; // ms a command may wait to be sent (e.g. while reconnecting), default 3000 (0 disables it)
+        reconnect?: {
+            maxAttempts?: number; // default 10
+            delayMs?: number; // linear backoff step, default 1000 (attempt n waits n * delayMs)
+        };
     };
-  };
-  clientOptions?: Partial<RedisClientOptions>; // raw node-redis options, merged last
-  cluster?: {
-    // enables Redis Cluster mode (experimental, see below); connection.host / port / db are then ignored
-    rootNodes: Array<{ host: string; port: number } | string>; // seed nodes, objects or URLs
-    useReplicas?: boolean; // default false
-    maxCommandRedirections?: number; // default 16
-    nodeAddressMap?: NodeAddressMap; // announced address -> reachable address (NAT, Docker, Kubernetes)
-    healthCheckIntervalMs?: number; // subscriber watchdog, default 10000 (0 disables it)
-    clusterOptions?: Partial<RedisClusterOptions>; // raw node-redis cluster options, merged last
-  };
-  dispatchAndClose?: boolean; // default false: open a dedicated connection per publish and close it afterwards
-  deadLetterQueue: { enable: boolean; name?: string; ttlInSeconds?: number; dequeue?: DequeueOptions }; // enable required; default 'postino-dlq', one week
-  errorQueue: { enable: boolean; name?: string; ttlInSeconds?: number; dequeue?: DequeueOptions }; // enable required; default 'postino-eq', one week
+    clientOptions?: Partial<RedisClientOptions>; // raw node-redis options, merged last
+    cluster?: {
+        // enables Redis Cluster mode (experimental, see below); connection.host / port / db are then ignored
+        rootNodes: Array<{ host: string; port: number } | string>; // seed nodes, objects or URLs
+        useReplicas?: boolean; // default false
+        maxCommandRedirections?: number; // default 16
+        nodeAddressMap?: NodeAddressMap; // announced address -> reachable address (NAT, Docker, Kubernetes)
+        healthCheckIntervalMs?: number; // subscriber watchdog, default 10000 (0 disables it)
+        clusterOptions?: Partial<RedisClusterOptions>; // raw node-redis cluster options, merged last
+    };
+    dispatchAndClose?: boolean; // default false: open a dedicated connection per publish and close it afterwards
+    deadLetterQueue: {
+        enable: boolean;
+        name?: string;
+        ttlInSeconds?: number;
+        dequeue?: DequeueOptions;
+    }; // enable required; default 'postino-dlq', one week
+    errorQueue: {
+        enable: boolean;
+        name?: string;
+        ttlInSeconds?: number;
+        dequeue?: DequeueOptions;
+    }; // enable required; default 'postino-eq', one week
 }
 
 interface DequeueOptions {
-  // see Dequeuer
-  enable: boolean;
-  exec?: 'auto' | ((entry, context) => void | Promise<void>); // default 'auto'
-  intervalMs?: number; // default 60000, at most 2147483647
-  batchSize?: number; // default 100
-  maxAttempts?: number; // default 5
-  execTimeoutMs?: number; // default 30000, 0 disables it
+    // see Dequeuer
+    enable: boolean;
+    exec?: "auto" | ((entry, context) => void | Promise<void>); // default 'auto'
+    intervalMs?: number; // default 60000, at most 2147483647
+    batchSize?: number; // default 100
+    maxAttempts?: number; // default 5
+    execTimeoutMs?: number; // default 30000, 0 disables it
 }
 ```
 
@@ -216,15 +242,19 @@ Set `cluster` to connect to a Redis Cluster. Every connection (publisher, subscr
 
 ```ts
 const publisher = PostinoPublisherFactory.getInstance(
-  {
-    connection: { password: 'secret', tls: true }, // applied to every node
-    cluster: {
-      rootNodes: [{ host: 'redis-0', port: 6379 }, { host: 'redis-1', port: 6379 }, 'rediss://redis-2:6379'],
+    {
+        connection: { password: "secret", tls: true }, // applied to every node
+        cluster: {
+            rootNodes: [
+                { host: "redis-0", port: 6379 },
+                { host: "redis-1", port: 6379 },
+                "rediss://redis-2:6379"
+            ]
+        },
+        deadLetterQueue: { enable: true },
+        errorQueue: { enable: true }
     },
-    deadLetterQueue: { enable: true },
-    errorQueue: { enable: true },
-  },
-  console,
+    console
 );
 ```
 
@@ -254,11 +284,11 @@ Dead letter queue entry (the type is exported as `PostinoDeadLetterEntry`):
 
 ```ts
 interface PostinoDeadLetterEntry<T> {
-  channel: string; // the channel
-  message: T; // the payload
-  retry: boolean; // the `retryable` option of publish(); false once the dequeuer gives up
-  attempts?: number; // dequeuer attempts, absent before the first one
-  nextAttemptAt?: number; // epoch ms: not retried before (set when re-queued)
+    channel: string; // the channel
+    message: T; // the payload
+    retry: boolean; // the `retryable` option of publish(); false once the dequeuer gives up
+    attempts?: number; // dequeuer attempts, absent before the first one
+    nextAttemptAt?: number; // epoch ms: not retried before (set when re-queued)
 }
 ```
 
@@ -266,27 +296,31 @@ Error queue entry (exported as `PostinoErrorQueueEntry`):
 
 ```ts
 interface PostinoErrorQueueEntry {
-  subscribeChannel: string; // the instance channel, `<channel>:<instanceId>`
-  channel?: string | null; // the channel (null if it could not be extracted); absent on entries written by older versions
-  message: string | null; // the raw message received ({"id":...,"data":...})
-  error: { name?: string; message: string; stack?: string };
-  retry?: boolean; // the `retryable` option of publish() (carried on the wire); false once the dequeuer gives up; absent on older entries
-  attempts?: number; // dequeuer attempts, absent before the first one
-  nextAttemptAt?: number; // epoch ms: not retried before (set when re-queued)
+    subscribeChannel: string; // the instance channel, `<channel>:<instanceId>`
+    channel?: string | null; // the channel (null if it could not be extracted); absent on entries written by older versions
+    message: string | null; // the raw message received ({"id":...,"data":...})
+    error: { name?: string; message: string; stack?: string };
+    retry?: boolean; // the `retryable` option of publish() (carried on the wire); false once the dequeuer gives up; absent on older entries
+    attempts?: number; // dequeuer attempts, absent before the first one
+    nextAttemptAt?: number; // epoch ms: not retried before (set when re-queued)
 }
 ```
 
 Reading a queue with node-redis:
 
 ```ts
-import { createClient } from 'redis';
+import { createClient } from "redis";
 
 const redis = await createClient().connect();
-for (let key = await redis.lPop('postino-dlq'); key; key = await redis.lPop('postino-dlq')) {
-  const data = await redis.get(key);
-  if (!data) continue; // entry expired
-  const { channel, message, retry } = JSON.parse(data);
-  // ...your own processing (or enable the dequeuer instead: see Dequeuer)
+for (
+    let key = await redis.lPop("postino-dlq");
+    key;
+    key = await redis.lPop("postino-dlq")
+) {
+    const data = await redis.get(key);
+    if (!data) continue; // entry expired
+    const { channel, message, retry } = JSON.parse(data);
+    // ...your own processing (or enable the dequeuer instead: see Dequeuer)
 }
 await redis.close();
 ```

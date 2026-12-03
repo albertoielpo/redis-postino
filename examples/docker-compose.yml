@@ -1,8 +1,8 @@
 # Redis for the examples: docker compose -f examples/docker-compose.yml up -d
 services:
-  redis:
-    image: redis:7.4-alpine
-    ports:
-      - '${REDIS_PORT:-6379}:6379'
-    # no persistence: the examples only need a throwaway Redis
-    command: ['redis-server', '--save', '', '--appendonly', 'no']
+    redis:
+        image: redis:7.4-alpine
+        ports:
+            - "${REDIS_PORT:-6379}:6379"
+        # no persistence: the examples only need a throwaway Redis
+        command: ["redis-server", "--save", "", "--appendonly", "no"]

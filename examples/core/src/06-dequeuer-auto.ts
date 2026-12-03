@@ -7,15 +7,23 @@
  *
  *   npm run 06 -w examples/core   (about 5-10 s)
  */
-import { setTimeout as sleep } from 'node:timers/promises';
-import { PostinoDequeuerFactory, PostinoPublisherFactory, PostinoSubscriberFactory, type PostinoOptionsInput } from 'redis-postino';
-import { exampleOptions, logger, resetQueues, step } from './shared.ts';
+import { setTimeout as sleep } from "node:timers/promises";
+import {
+    PostinoDequeuerFactory,
+    PostinoPublisherFactory,
+    PostinoSubscriberFactory,
+    type PostinoOptionsInput
+} from "redis-postino";
+import { exampleOptions, logger, resetQueues, step } from "./shared.ts";
 
-await resetQueues('06');
-const base = exampleOptions('06');
+await resetQueues("06");
+const base = exampleOptions("06");
 const options: PostinoOptionsInput = {
-  ...base,
-  deadLetterQueue: { ...base.deadLetterQueue, dequeue: { enable: true, exec: 'auto', intervalMs: 2000 } },
+    ...base,
+    deadLetterQueue: {
+        ...base.deadLetterQueue,
+        dequeue: { enable: true, exec: "auto", intervalMs: 2000 }
+    }
 };
 
 // the factories are singletons: create them all with the same options (the dequeuer reuses the publisher)
@@ -26,24 +34,35 @@ const dequeuer = PostinoDequeuerFactory.getInstance(options, logger);
 const started = Date.now();
 const elapsed = () => `${((Date.now() - started) / 1000).toFixed(1)}s`;
 
-step('Publish a retryable order with no subscriber');
-console.log(`  [${elapsed()}] ->`, await publisher.publish({ channel: 'ex06-orders', payload: { orderId: 7 } }, { retryable: true }));
+step("Publish a retryable order with no subscriber");
+console.log(
+    `  [${elapsed()}] ->`,
+    await publisher.publish(
+        { channel: "ex06-orders", payload: { orderId: 7 } },
+        { retryable: true }
+    )
+);
 
-step('Start the dequeuer (a run every 2 s)');
+step("Start the dequeuer (a run every 2 s)");
 dequeuer.start();
 
 await sleep(3000);
 step(`Subscribe after ${elapsed()}`);
 const delivered = new Promise<void>((resolve) => {
-  void subscriber.subscribe('ex06-orders', async (order: { orderId: number }) => {
-    console.log(`  [${elapsed()}] handler received order ${order.orderId}, re-published by the dequeuer`);
-    resolve();
-  });
+    void subscriber.subscribe(
+        "ex06-orders",
+        async (order: { orderId: number }) => {
+            console.log(
+                `  [${elapsed()}] handler received order ${order.orderId}, re-published by the dequeuer`
+            );
+            resolve();
+        }
+    );
 });
 
 await Promise.race([delivered, sleep(20000)]);
 
-step('Shutdown');
+step("Shutdown");
 await dequeuer.onApplicationShutdown();
 await publisher.onApplicationShutdown();
 await subscriber.onApplicationShutdown();
