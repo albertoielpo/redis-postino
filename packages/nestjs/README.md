@@ -60,15 +60,15 @@ To connect to a **Redis Cluster** (**experimental**: not yet validated against a
 
 ```ts
 useFactory: (config: ConfigService) => ({
-  connection: { password: config.get<string>('REDIS_PASSWORD') }, // applied to every node
-  cluster: {
-    rootNodes: config
-      .getOrThrow<string>('REDIS_CLUSTER_NODES') // "redis-0:6379,redis-1:6379,redis-2:6379"
-      .split(',')
-      .map((node) => `redis://${node}`),
-  },
-  deadLetterQueue: { enable: true },
-  errorQueue: { enable: true },
+    connection: { password: config.get<string>("REDIS_PASSWORD") }, // applied to every node
+    cluster: {
+        rootNodes: config
+            .getOrThrow<string>("REDIS_CLUSTER_NODES") // "redis-0:6379,redis-1:6379,redis-2:6379"
+            .split(",")
+            .map((node) => `redis://${node}`)
+    },
+    deadLetterQueue: { enable: true },
+    errorQueue: { enable: true }
 }),
 ```
 

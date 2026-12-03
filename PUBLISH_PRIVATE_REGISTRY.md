@@ -134,7 +134,7 @@ or open `http://localhost:4873` in a browser.
 
 Verdaccio, like npm, refuses to publish a version that already exists. The
 version comes from `packages/*/package.json`, which is bumped only by the
-normal release flow (see `CHANGELOG.md`). To republish the same code during
+normal release flow (see [Release](README.md#release)). To republish the same code during
 testing, either:
 
 - unpublish the existing version first:
@@ -148,7 +148,7 @@ testing, either:
   (in both packages, and in the nestjs dependency range if needed):
 
     ```sh
-    (cd "$STAGE/core" && npm pkg set version=1.1.1-dev.1)
+    (cd "$STAGE/core" && npm pkg set version=1.2.0-dev.1)
     ```
 
 Never bump the version by editing `packages/*/package.json` for this purpose.

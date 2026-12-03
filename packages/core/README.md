@@ -230,6 +230,8 @@ interface DequeueOptions {
 
 `deadLetterQueue.enable` and `errorQueue.enable` have no default: `getInstance()` throws if either is missing.
 
+`getInstance()` also throws on invalid `dequeue` options: `enable` missing, `enable: true` on a disabled queue, `exec` neither `'auto'` nor a function, or a number out of range (`intervalMs` 1 to 2147483647, `execTimeoutMs` 0 to 2147483647, `batchSize` and `maxAttempts` at least 1, all integers).
+
 `commandTimeout` only applies to commands that have not been sent yet. A command already sent to Redis is not cancelled, because cancelling a `PUBLISH` that Redis already ran could deliver the message twice.
 
 When the reconnect attempts run out, the subscriber recreates its connection after 5 s, doubling the delay after each failure up to 60 s. It then re-subscribes every registered channel.
