@@ -190,7 +190,8 @@ describe("PostinoSubscriber", () => {
                     stack: expect.any(String)
                 },
                 retry: false
-            }
+            },
+            JSON.parse(raw).id
         );
     });
 
@@ -208,7 +209,8 @@ describe("PostinoSubscriber", () => {
         expect(queue.addToQueue).toHaveBeenCalledWith(
             expect.anything(),
             expect.any(String),
-            expect.objectContaining({ channel: "orders", retry: true })
+            expect.objectContaining({ channel: "orders", retry: true }),
+            "m"
         );
     });
 
@@ -253,7 +255,8 @@ describe("PostinoSubscriber", () => {
         expect(queue.addToQueue).toHaveBeenCalledWith(
             expect.anything(),
             expect.any(String),
-            expect.objectContaining({ message: "not-json", retry: false })
+            expect.objectContaining({ message: "not-json", retry: false }),
+            undefined
         );
     });
 

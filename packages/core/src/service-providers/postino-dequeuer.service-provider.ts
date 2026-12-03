@@ -51,6 +51,31 @@ function isDue(entry: QueueEntry) {
     );
 }
 
+/**
+ * The id the message was published with: the DLQ key already uses it, an error queue entry
+ * has its own id in the key and carries the original one in its raw message. Falls back to the key id.
+ */
+function originalMessageId(
+    queue: PostinoQueueName,
+    entry: QueueEntry,
+    keyId: string
+) {
+    if (queue === "errorQueue") {
+        const { message } = entry as PostinoErrorQueueEntry;
+        try {
+            const id = (
+                JSON.parse(message ?? "null") as PostinoMessage<unknown> | null
+            )?.id;
+            if (typeof id === "string" && id) {
+                return id;
+            }
+        } catch {
+            // unparsable message: use the key id
+        }
+    }
+    return keyId;
+}
+
 /** A parsed entry flagged `retry: true`. */
 function isRetryable(entry: unknown): entry is QueueEntry {
     return (
@@ -323,17 +348,20 @@ export class PostinoDequeuer {
         key: string
     ): Promise<KeyOutcome> {
         const { name } = queueOption;
-        const messageId = key.slice(key.lastIndexOf(":") + 1);
+        const keyId = key.slice(key.lastIndexOf(":") + 1);
         const entry = await this.queue.getEntry<QueueEntry>(key);
 
         if (!entry || typeof entry !== "object") {
             this.logger.debug(
-                `MessageId: ${messageId} | Entry ${key} expired or unreadable. Removing it from ${name}`
+                `MessageId: ${keyId} | Entry ${key} expired or unreadable. Removing it from ${name}`
             );
             return (await this.queue.removeReference(name, key))
                 ? "removed"
                 : "lost";
         }
+
+        // logs: the published message id (the entry id is in the key)
+        const messageId = originalMessageId(queue, entry, keyId);
 
         if (entry.retry !== true) {
             this.logger.debug(
@@ -386,7 +414,7 @@ export class PostinoDequeuer {
         const context: PostinoDequeueContext = {
             queue,
             key,
-            messageId,
+            messageId: keyId,
             attempt,
             maxAttempts: dequeue.maxAttempts,
             logger: this.logger
@@ -400,6 +428,7 @@ export class PostinoDequeuer {
                 dequeue,
                 key,
                 claimed,
+                messageId,
                 context,
                 err
             );
@@ -425,7 +454,8 @@ export class PostinoDequeuer {
         dequeue: PostinoDequeueOption,
         key: string,
         entry: QueueEntry,
-        { messageId, attempt }: PostinoDequeueContext,
+        messageId: string,
+        { attempt }: PostinoDequeueContext,
         err: unknown
     ): Promise<KeyOutcome> {
         if (attempt < dequeue.maxAttempts) {

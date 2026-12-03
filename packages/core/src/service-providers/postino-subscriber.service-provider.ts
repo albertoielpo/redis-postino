@@ -199,7 +199,8 @@ export class PostinoSubscriber<T = object> {
             await this.queueService.addToQueue(
                 this.errorQueueOption,
                 errorId,
-                entry
+                entry,
+                typeof payload?.id === "string" ? payload.id : undefined
             );
         }
     };
