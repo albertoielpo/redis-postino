@@ -11,7 +11,10 @@ export class PostinoSubscriberService<
 
     constructor(private readonly coreSubscriber: PostinoSubscriber<T>) {}
 
-    public async subscribe(channel: string, execute: PostinoMessageHandler<T>) {
+    public async subscribe<M = T>(
+        channel: string,
+        execute: PostinoMessageHandler<M>
+    ) {
         return this.coreSubscriber.subscribe(channel, execute);
     }
 

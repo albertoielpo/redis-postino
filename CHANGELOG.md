@@ -1,15 +1,15 @@
 # Changelog
 
-## Unreleased
+All notable changes to `redis-postino` and `nestjs-redis-postino`. Both packages are released together with the same version.
+
+## 1.2.0
 
 ### Changed
 
 - `redis` is a peer dependency (`>=6.4.0 <7.0.0`) of `redis-postino` instead of a dependency (`nestjs-redis-postino` gets it through `redis-postino`): the library uses the node-redis copy of the project, so an application on another 6.x minor no longer installs a second copy, and a version outside the range fails at install time.
-- `publish()` (core `PostinoPublisher`, Nest `PostinoPublisherService` and `PostinoChannel`) takes an options object: `publish(message, { retryable, broadcast })`. `retry` is renamed `retryable`: it only flags the DLQ entry for a retry job, which is not shipped yet and must be implemented separately. The positional `(retry, broadcast)` booleans are deprecated but still accepted. The DLQ entry keeps its `retry` field.
 - The `retryable` publish option is sent on the wire (`{ id, data, retryable: true }`, only when true and not broadcast); non-retryable messages keep the `{ id, data }` format.
 - Error queue entries also carry `channel` (the logical channel) and `retry` (the `retryable` flag of the message). Dead letter and error queue entries get `attempts` once the dequeuer re-queues them.
 - The subscriber connects to Redis on the first `subscribe()` instead of at construction (the cluster watchdog starts with it): an application without handlers (e.g. publish-only, or `PostinoModule` without `@PostinoSubscribe`) no longer keeps an idle subscriber connection. `subscribe()` after `onApplicationShutdown()` returns `false` without connecting.
-- `publish()` (core `PostinoPublisher`, Nest `PostinoPublisherService` and `PostinoChannel`) takes an options object: `publish(message, { retryable, broadcast })`. `retry` is renamed `retryable`. The positional `(retry, broadcast)` booleans are deprecated but still accepted. The DLQ entry keeps its `retry` field.
 
 ### Added
 
@@ -20,8 +20,31 @@
     - after `onApplicationShutdown()` the queue still works (process-wide singleton) but closes its connection right after each operation, so a late write never keeps the process alive.
     - cluster: the dequeuer needs `useReplicas: false` (documented).
     - references of non-retryable, expired or unreadable entries are removed from the list.
+    - the logs show the id the message was published with, also for error queue entries, whose key has an id of its own: `MessageId: <published id> | Entry <queue>:<entry id> ...` in the dequeuer, `MessageId: <published id> | Adding message <entry id> to <queue> queue` in the subscriber. `context.messageId` of a custom `exec` is the published id too.
     - core: `PostinoDequeuerFactory`; NestJS: `PostinoDequeuerService`, started on bootstrap and exported by `PostinoModule`.
 - Exported types for the queue entries: `PostinoDeadLetterEntry`, `PostinoErrorQueueEntry`.
+- `CHANGELOG.md` is included in both npm packages.
+- Runnable examples in `examples/` (private workspaces, not published, built against the local packages, Redis via Docker Compose): `examples/core` has one script per feature of `redis-postino` (publish/subscribe, load balancing, broadcast, dead letter queue, error queue, dequeuer `'auto'` and custom `exec`, graceful shutdown); `examples/nestjs` is a worker service built with `nestjs-redis-postino`. See `examples/README.md`.
+- `PUBLISH_PRIVATE_REGISTRY.md`: publishing both packages to a private registry (e.g. Verdaccio) under your own scope, without changing `packages/*/package.json`.
+
+### Fixed
+
+- `subscribe()` (core `PostinoSubscriber`, Nest `PostinoSubscriberService`) accepts a handler typed with its own payload, e.g. `subscribe('orders', (order: Order) => ...)` or `subscribe<Order>('orders', handler)`: the subscriber was typed `PostinoSubscriber<object>`, so under `strict` only `(message: object) => ...` compiled. Types only, no runtime change.
+
+## 1.1.1
+
+### Changed
+
+- `publish()` (core `PostinoPublisher`, Nest `PostinoPublisherService` and `PostinoChannel`) takes an options object: `publish(message, { retryable, broadcast })`. `retry` is renamed `retryable`: it only flags the DLQ entry for a retry job, which is not shipped yet and must be implemented separately. The positional `(retry, broadcast)` booleans are deprecated but still accepted. The DLQ entry keeps its `retry` field.
+
+## 1.1.0
+
+### Changed
+
+- **Breaking:** `deadLetterQueue.enable` and `errorQueue.enable` are required, with no default. `getInstance()` and the Nest module throw if either is missing. Set `enable: true` on both to keep the previous behavior.
+
+### Added
+
 - **Experimental** Redis Cluster support (`cluster` option) in `redis-postino` and `nestjs-redis-postino`:
     - connections use a node-redis cluster client; `connection` / `clientOptions` are applied to every node.
     - the publisher discovers subscribers on every node of the topology and publishes through the node each subscriber is connected to (`PUBLISH` replies only count local receivers in a cluster).
@@ -29,10 +52,9 @@
     - queue entries are hash-tagged (`{<queue>}:<id>`) so the `MULTI` writing entry and list does not fail with `CROSSSLOT`.
     - subscriber watchdog (`cluster.healthCheckIntervalMs`) that heals a dead pub/sub connection, since node-redis does not emit `terminated` for clusters.
 
-## Unreleased: first release
+## 1.0.0
 
-Port of the previous internal ioredis-based library to node-redis, under the new names `redis-postino` and `nestjs-redis-postino`.
-See [MIGRATION.md](MIGRATION.md).
+First release. Port of the previous internal ioredis-based library to node-redis, under the new names `redis-postino` and `nestjs-redis-postino`.
 
 ### Design notes: fixes carried over from the previous library
 

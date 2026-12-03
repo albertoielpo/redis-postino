@@ -136,7 +136,7 @@ dequeuer.start();
 | `deadLetterQueue` | re-publishes the message on its channel (unicast, retryable). A failure does not write a new DLQ entry: the original entry is re-queued.                                             |
 | `errorQueue`      | re-runs the handler registered **on this instance** for the channel (with `PostinoSubscriberFactory`). An instance without a handler for the channel leaves the entry to the others. |
 
-A function receives `(entry, context)`, where `context` is `{ queue, key, messageId, attempt, maxAttempts, logger }`. Returning (or resolving) means success, throwing (or rejecting) means failure. An `exec` (also `'auto'`) that takes longer than `execTimeoutMs` counts as a failed attempt: it is **not cancelled** and keeps running in the background, so it may still complete after the entry was re-queued.
+A function receives `(entry, context)`, where `context` is `{ queue, key, messageId, attempt, maxAttempts, logger }`. `messageId` is the id the message was published with, also for an error queue entry, whose `key` has an id of its own (it falls back to the id part of `key` if the message has no id). The dequeuer logs show the same id (`MessageId: <published id> | Entry <key> ...`). Returning (or resolving) means success, throwing (or rejecting) means failure. An `exec` (also `'auto'`) that takes longer than `execTimeoutMs` counts as a failed attempt: it is **not cancelled** and keeps running in the background, so it may still complete after the entry was re-queued.
 
 On every run, the list is walked from the head, up to the number of references it had when the run started (references added meanwhile wait for the next run):
 
@@ -280,7 +280,7 @@ const publisher = PostinoPublisherFactory.getInstance(
 Each queue is a Redis list of keys. An entry is stored under the key `<queue>:<id>` (`{<queue>}:<id>` in cluster mode) with the configured TTL, and its key is pushed to the list `<queue>`.
 Redis deletes an expired entry key automatically, but **does not remove its key from the list**: skip keys whose value is gone.
 
-Dead letter queue entry:
+Dead letter queue entry (the type is exported as `PostinoDeadLetterEntry`):
 
 ```ts
 interface PostinoDeadLetterEntry<T> {
@@ -292,7 +292,7 @@ interface PostinoDeadLetterEntry<T> {
 }
 ```
 
-Error queue entry:
+Error queue entry (exported as `PostinoErrorQueueEntry`):
 
 ```ts
 interface PostinoErrorQueueEntry {
@@ -324,6 +324,10 @@ for (
 }
 await redis.close();
 ```
+
+## Changelog
+
+See `CHANGELOG.md`, included in the package.
 
 ## License
 

@@ -14,10 +14,9 @@ export class PostinoChannel<T> {
     /**
      * Publish a message on the channel. Never throws.
      * @param options
-     * - `retryable`: flags the message as safe to re-publish if it ends up in the dead letter queue. It only works if
-     *   1. the dead letter queue is enabled (`deadLetterQueue.enable: true`; the error queue does not carry this flag), and
-     *   2. a retry job reads the DLQ: none ships with Postino yet, for now it has to be implemented separately.
-     *   Nothing is retried automatically. See {@link PostinoPublishOptions.retryable}.
+     * - `retryable`: flags the message as safe to process again (the handler must be idempotent): the dead letter
+     *   queue entry, and the error queue entry if the handler throws, are stored with `retry: true`. They are processed
+     *   again only by the dequeuer, when it is enabled on that queue. See {@link PostinoPublishOptions.retryable}.
      * - `broadcast`: deliver to every live subscriber instance instead of one random instance.
      */
     public async publish(

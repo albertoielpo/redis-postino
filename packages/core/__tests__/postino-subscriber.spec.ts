@@ -123,6 +123,28 @@ describe("PostinoSubscriber", () => {
         expect(handler).toHaveBeenCalledWith({ n: 1 });
     });
 
+    // regression: a handler with a typed payload compiled only as `(message: object) => ...` (checked by tsc -p packages/core)
+    it("accepts handlers typed with their own payload, one type per channel", async () => {
+        subscriber = new PostinoSubscriber(resolveOptions(QUEUES), logger);
+        const orders: number[] = [];
+        const users: string[] = [];
+
+        await subscriber.subscribe("orders", (order: { id: number }) => {
+            orders.push(order.id);
+        });
+        await subscriber.subscribe<{ name: string }>("users", (user) => {
+            users.push(user.name);
+        });
+        await current().deliver(instanceChannel("orders"), message({ id: 42 }));
+        await current().deliver(
+            instanceChannel("users"),
+            message({ name: "ada" }, "msg-2")
+        );
+
+        expect(orders).toEqual([42]);
+        expect(users).toEqual(["ada"]);
+    });
+
     it("awaits async handlers", async () => {
         subscriber = new PostinoSubscriber(resolveOptions(QUEUES), logger);
         let done = false;
@@ -168,7 +190,8 @@ describe("PostinoSubscriber", () => {
                     stack: expect.any(String)
                 },
                 retry: false
-            }
+            },
+            JSON.parse(raw).id
         );
     });
 
@@ -186,7 +209,8 @@ describe("PostinoSubscriber", () => {
         expect(queue.addToQueue).toHaveBeenCalledWith(
             expect.anything(),
             expect.any(String),
-            expect.objectContaining({ channel: "orders", retry: true })
+            expect.objectContaining({ channel: "orders", retry: true }),
+            "m"
         );
     });
 
@@ -231,7 +255,8 @@ describe("PostinoSubscriber", () => {
         expect(queue.addToQueue).toHaveBeenCalledWith(
             expect.anything(),
             expect.any(String),
-            expect.objectContaining({ message: "not-json", retry: false })
+            expect.objectContaining({ message: "not-json", retry: false }),
+            undefined
         );
     });
 

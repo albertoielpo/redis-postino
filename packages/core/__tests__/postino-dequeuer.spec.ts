@@ -322,6 +322,18 @@ describe("PostinoDequeuer", () => {
             expect(publisher.republish).not.toHaveBeenCalled();
         });
 
+        it("gets the published message id for an error queue entry, the entry id is in the key", async () => {
+            const exec = vi.fn();
+            const key = seed(EQ, "a", eqEntry(true));
+
+            await create(undefined, { enable: true, exec }).drain("errorQueue");
+
+            expect(exec).toHaveBeenCalledWith(
+                expect.anything(),
+                expect.objectContaining({ key, messageId: "m" })
+            );
+        });
+
         it("a rejection means failure", async () => {
             const key = seed(EQ, "a", eqEntry(true));
 
@@ -346,6 +358,40 @@ describe("PostinoDequeuer", () => {
             expect(result.succeeded).toBe(1);
             expect(subscriber.execute).toHaveBeenCalledWith("orders", { n: 1 });
             expect(fakeStore.strings.has(key)).toBe(false);
+        });
+
+        it("logs the original message id, the entry id is in the key", async () => {
+            seed(EQ, "a", eqEntry(true));
+            seed(EQ, "b", eqEntry(true));
+            subscriber.execute
+                .mockResolvedValueOnce(undefined)
+                .mockRejectedValueOnce(new Error("nope"));
+
+            await create(undefined, { enable: true }).drain("errorQueue");
+
+            expect(logger.log).toHaveBeenCalledWith(
+                expect.stringContaining(
+                    `MessageId: m | Entry ${EQ}:a processed`
+                )
+            );
+            expect(logger.warn).toHaveBeenCalledWith(
+                expect.stringContaining(`MessageId: m | Entry ${EQ}:b failed`)
+            );
+        });
+
+        it("logs only the entry id when the message has no id", async () => {
+            seed(EQ, "a", eqEntry(true, { message: "not json" }));
+
+            await create(undefined, {
+                enable: true,
+                exec: vi.fn().mockResolvedValue(undefined)
+            }).drain("errorQueue");
+
+            expect(logger.log).toHaveBeenCalledWith(
+                expect.stringContaining(
+                    `MessageId: a | Entry ${EQ}:a processed`
+                )
+            );
         });
 
         it("leaves the entry in place when this instance has no handler for the channel", async () => {

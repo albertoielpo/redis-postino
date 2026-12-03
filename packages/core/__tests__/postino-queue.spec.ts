@@ -37,6 +37,16 @@ describe("PostinoQueue", () => {
         expect(createdClients).toHaveLength(0);
     });
 
+    it("logs the published message id when the entry has an id of its own", async () => {
+        await queue.addToQueue(queueOption, "entry-1", {}, "msg-1");
+
+        expect(logger.debug).toHaveBeenCalledWith(
+            expect.stringContaining(
+                "MessageId: msg-1 | Adding message entry-1 to dlq queue"
+            )
+        );
+    });
+
     // regression(H5c): entries are namespaced as `${name}:${messageId}`
     it("regression(H5c): writes the entry and the list reference in a MULTI", async () => {
         await queue.addToQueue(queueOption, "msg-1", {

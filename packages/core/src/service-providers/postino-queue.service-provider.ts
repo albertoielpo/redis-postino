@@ -36,12 +36,18 @@ export class PostinoQueue {
         );
     }
 
-    /** Never throws: errors are logged. */
+    /**
+     * Never throws: errors are logged.
+     * `sourceMessageId`: the id the message was published with, for the logs, when the entry has an id of its own
+     * (error queue). The DLQ entry uses the published id itself.
+     */
     public async addToQueue(
         queueOption: PostinoQueueOption,
         messageId: string,
-        message: object
+        message: object,
+        sourceMessageId?: string
     ) {
+        const logId = sourceMessageId ?? messageId;
         try {
             if (!queueOption.enable) {
                 return;
@@ -49,7 +55,7 @@ export class PostinoQueue {
 
             const { name, ttlInSeconds } = queueOption;
             this.logger.debug(
-                `MessageId: ${messageId} | Adding message ${messageId} to ${name} queue with ttl ${ttlInSeconds}`
+                `MessageId: ${logId} | Adding message ${messageId} to ${name} queue with ttl ${ttlInSeconds}`
             );
             // in cluster mode the entry key carries a hash tag: entry and list must live in the same slot
             await this.write(
@@ -59,7 +65,7 @@ export class PostinoQueue {
             );
         } catch (err) {
             this.logger.error(
-                `MessageId: ${messageId} | An error occurred while adding message ${messageId} on queue ${queueOption?.name}: ${err}`
+                `MessageId: ${logId} | An error occurred while adding message ${messageId} on queue ${queueOption?.name}: ${err}`
             );
         }
     }

@@ -30,6 +30,9 @@ function serializeError(err: unknown) {
     return { message: String(err) };
 }
 
+/**
+ * @typeParam T default payload type of the handlers; each `subscribe()` call can set its own.
+ */
 export class PostinoSubscriber<T = object> {
     public static readonly HEALING_DELAY_MS = 5000;
     public static readonly HEALING_MAX_DELAY_MS = 60000;
@@ -40,9 +43,10 @@ export class PostinoSubscriber<T = object> {
     private ready?: Promise<boolean>;
 
     private readonly INSTANCE_ID: string = randomUUID();
+    /** Handlers by channel. Each channel carries its own payload type, so they are stored untyped. */
     private readonly subscriberExecution = new Map<
         string,
-        PostinoMessageHandler<T>
+        PostinoMessageHandler<unknown>
     >();
     private readonly queueService: PostinoQueue;
     private readonly errorQueueOption: PostinoQueueOption;
@@ -71,11 +75,12 @@ export class PostinoSubscriber<T = object> {
     /**
      * Subscribe a handler to a channel. Never throws.
      * The handler is registered even if Redis is unreachable: the subscription is applied as soon as the connection heals.
+     * @typeParam M the payload type of this channel (not checked at runtime: the payload is the parsed JSON as published)
      * @returns `true` if the Redis subscription is active
      */
-    public async subscribe(
+    public async subscribe<M = T>(
         channel: string,
-        execute: PostinoMessageHandler<T>
+        execute: PostinoMessageHandler<M>
     ): Promise<boolean> {
         try {
             if (this.shuttingDown) {
@@ -91,7 +96,10 @@ export class PostinoSubscriber<T = object> {
                 this.INSTANCE_ID,
                 this.logger
             );
-            this.subscriberExecution.set(channel, execute);
+            this.subscriberExecution.set(
+                channel,
+                execute as PostinoMessageHandler<unknown>
+            );
 
             if (!(await this.ensureConnection())) {
                 this.logger.warn(
@@ -170,7 +178,7 @@ export class PostinoSubscriber<T = object> {
 
             if (typeof executor === "function") {
                 // await only if promise
-                await executor(payload?.data as T);
+                await executor(payload?.data);
             } else {
                 this.logger.error(
                     `MessageId: ${messageId} | Executor is not a function ${executor}`
@@ -191,7 +199,8 @@ export class PostinoSubscriber<T = object> {
             await this.queueService.addToQueue(
                 this.errorQueueOption,
                 errorId,
-                entry
+                entry,
+                typeof payload?.id === "string" ? payload.id : undefined
             );
         }
     };
@@ -217,7 +226,7 @@ export class PostinoSubscriber<T = object> {
             );
         }
 
-        await executor(data as T);
+        await executor(data);
     }
 
     /**
