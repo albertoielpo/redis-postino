@@ -62,6 +62,10 @@ Both packages are always released together, with the same version (Lerna fixed m
 
 `CHANGELOG.md` ships inside both npm packages: the `prepack` script of each package copies the root file into it (the copy is git-ignored). To check a package before publishing, run `npm pack --dry-run` in its folder.
 
+## Publishing to a private registry
+
+To publish both packages to a private registry (e.g. Verdaccio on `http://localhost:4873`) under your own scope (`@<name>/redis-postino`, `@<name>/nestjs-redis-postino`), follow [PUBLISH_PRIVATE_REGISTRY.md](PUBLISH_PRIVATE_REGISTRY.md). The procedure renames the packages only in a temporary staging copy, so `packages/*/package.json` stays unchanged. Do not use `npm run publish-all` for this, because it publishes to npmjs under the unscoped names.
+
 ## License
 
 [MIT](LICENSE) © Alberto Ielpo, Davide Stefania
