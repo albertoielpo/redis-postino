@@ -5,8 +5,8 @@
  *
  * Start it in two terminals to see the orders load-balanced between the two instances.
  */
-import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
+import "reflect-metadata";
 import { AppModule } from "./app.module.js";
 
 const app = await NestFactory.createApplicationContext(AppModule, {

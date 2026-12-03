@@ -149,7 +149,7 @@ Runs until Ctrl+C:
 A worker service with no HTTP server ([`src/`](nestjs/src)):
 
 - [`app.module.ts`](nestjs/src/app.module.ts): `PostinoModule.forRoot()` with the dequeuer enabled on both queues (`'auto'`, every 5 s).
-- [`orders.service.ts`](nestjs/src/orders/orders.service.ts): an injected `PostinoChannel<OrderCreated>` (`@InjectPostinoChannel`); publishes an order every second, every 5th one `retryable`.
+- [`orders.service.ts`](nestjs/src/orders/orders.service.ts): an injected `PostinoChannel<OrderCreated>` (`@InjectPostinoChannel`); publishes an order every second, all `retryable`: an undelivered order (no instance running, see the DLQ) or a failed one (error queue) is processed again by the dequeuer.
 - [`orders.subscriber.ts`](nestjs/src/orders/orders.subscriber.ts): `@PostinoSubscriberHost()` / `@PostinoSubscribe()`; every 5th order fails during its first 3 seconds (a "payment gateway" outage), lands in the error queue, and the dequeuer re-runs the handler about 5 s later.
 
 NestJS needs decorator metadata, so this example is compiled with `tsc` (`npm run build` at the root builds it too):
@@ -163,7 +163,7 @@ npm start -w examples/nestjs
 LOG [OrdersService] published 12345-4: delivered
 LOG [OrdersSubscriber] handled 12345-4 (amount 40) on pid 12345, 2 ms after it was created
 ERROR [PostinoSubscriber] An error occurred on channel ex-nest-orders:<instance> ... payment gateway timeout for 12345-5
-LOG [OrdersService] published 12345-5 (retryable): delivered
+LOG [OrdersService] published 12345-5: delivered
 ...
 LOG [OrdersSubscriber] handled 12345-5 (amount 50) on pid 12345, 4987 ms after it was created
 LOG [PostinoDequeuer] Dequeuer run on examples-nest-eq completed: {"succeeded":1,"requeued":0,"exhausted":0,"removed":0,"skipped":0}

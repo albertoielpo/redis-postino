@@ -7,7 +7,7 @@ import {
 import { InjectPostinoChannel, PostinoChannel } from "nestjs-redis-postino";
 import type { OrderCreated } from "./order.type.js";
 
-/** Publishes an order every second. Every 5th order is retryable (its handler is idempotent). */
+/** Publishes an order every second. Every order is retryable (its handler is idempotent). */
 @Injectable()
 export class OrdersService
     implements OnApplicationBootstrap, OnApplicationShutdown
@@ -31,12 +31,13 @@ export class OrdersService
         clearTimeout(this.timer);
     }
 
-    public async create(order: OrderCreated, retryable: boolean) {
+    public async create(order: OrderCreated) {
+        // retryable: an undelivered order (DLQ) is re-published, a failed handler (error queue) is re-run by the dequeuer
         const { success, error } = await this.orders.publish(order, {
-            retryable
+            retryable: true
         });
         this.logger.log(
-            `published ${order.orderId}${retryable ? " (retryable)" : ""}: ${success ? "delivered" : `not delivered (${error})`}`
+            `published ${order.orderId}: ${success ? "delivered" : `not delivered (${error})`}`
         );
     }
 
@@ -45,10 +46,11 @@ export class OrdersService
         this.timer = setTimeout(async () => {
             this.sequence += 1;
             const orderId = `${process.pid}-${this.sequence}`;
-            await this.create(
-                { orderId, amount: this.sequence * 10, createdAt: Date.now() },
-                this.sequence % 5 === 0
-            );
+            await this.create({
+                orderId,
+                amount: this.sequence * 10,
+                createdAt: Date.now()
+            });
             if (!this.stopping) this.schedule();
         }, 1000);
     }
