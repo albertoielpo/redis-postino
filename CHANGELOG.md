@@ -6,9 +6,22 @@
 
 - `redis` is a peer dependency (`>=6.4.0 <7.0.0`) of `redis-postino` instead of a dependency (`nestjs-redis-postino` gets it through `redis-postino`): the library uses the node-redis copy of the project, so an application on another 6.x minor no longer installs a second copy, and a version outside the range fails at install time.
 - `publish()` (core `PostinoPublisher`, Nest `PostinoPublisherService` and `PostinoChannel`) takes an options object: `publish(message, { retryable, broadcast })`. `retry` is renamed `retryable`: it only flags the DLQ entry for a retry job, which is not shipped yet and must be implemented separately. The positional `(retry, broadcast)` booleans are deprecated but still accepted. The DLQ entry keeps its `retry` field.
+- The `retryable` publish option is sent on the wire (`{ id, data, retryable: true }`, only when true and not broadcast); non-retryable messages keep the `{ id, data }` format.
+- Error queue entries also carry `channel` (the logical channel) and `retry` (the `retryable` flag of the message). Dead letter and error queue entries get `attempts` once the dequeuer re-queues them.
+- The subscriber connects to Redis on the first `subscribe()` instead of at construction (the cluster watchdog starts with it): an application without handlers (e.g. publish-only, or `PostinoModule` without `@PostinoSubscribe`) no longer keeps an idle subscriber connection. `subscribe()` after `onApplicationShutdown()` returns `false` without connecting.
+- `publish()` (core `PostinoPublisher`, Nest `PostinoPublisherService` and `PostinoChannel`) takes an options object: `publish(message, { retryable, broadcast })`. `retry` is renamed `retryable`. The positional `(retry, broadcast)` booleans are deprecated but still accepted. The DLQ entry keeps its `retry` field.
 
 ### Added
 
+- **Dequeuer** (opt-in, `deadLetterQueue.dequeue` / `errorQueue.dequeue`): processes the retryable entries of the queues on a schedule (`setTimeout` chain, runs never overlap) or on demand (`drain()`).
+  - `exec: 'auto'`: the DLQ entry is re-published on its channel; the error queue entry is re-run by the local handler of the channel. Or a custom `(entry, context) => void | Promise<void>`.
+  - an entry is claimed with `LREM` and read again, so only one instance processes it, with up-to-date data; failures are re-queued with `attempts + 1` and `nextAttemptAt` (no instance retries before `intervalMs`) up to `maxAttempts`, then kept with `retry: false` (`SET ... KEEPTTL XX`).
+  - the Redis writes after a claim are tried 3 times; a run visits at most the references present when it started; `exec` is bounded by `execTimeoutMs` (default 30 s, `0` disables it); `intervalMs` is capped at 2147483647 (`setTimeout` limit).
+  - after `onApplicationShutdown()` the queue still works (process-wide singleton) but closes its connection right after each operation, so a late write never keeps the process alive.
+  - cluster: the dequeuer needs `useReplicas: false` (documented).
+  - references of non-retryable, expired or unreadable entries are removed from the list.
+  - core: `PostinoDequeuerFactory`; NestJS: `PostinoDequeuerService`, started on bootstrap and exported by `PostinoModule`.
+- Exported types for the queue entries: `PostinoDeadLetterEntry`, `PostinoErrorQueueEntry`.
 - **Experimental** Redis Cluster support (`cluster` option) in `redis-postino` and `nestjs-redis-postino`:
   - connections use a node-redis cluster client; `connection` / `clientOptions` are applied to every node.
   - the publisher discovers subscribers on every node of the topology and publishes through the node each subscriber is connected to (`PUBLISH` replies only count local receivers in a cluster).

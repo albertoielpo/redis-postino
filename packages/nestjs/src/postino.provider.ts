@@ -1,6 +1,7 @@
 import { type FactoryProvider, Logger, type ValueProvider } from '@nestjs/common';
-import { PostinoPublisherFactory, PostinoSubscriberFactory, type PostinoOptionsInput } from 'redis-postino';
+import { PostinoDequeuerFactory, PostinoPublisherFactory, PostinoSubscriberFactory, type PostinoOptionsInput } from 'redis-postino';
 import { PostinoChannel } from './services/postino-channel.service.js';
+import { PostinoDequeuerService } from './services/postino-dequeuer.service.js';
 import { PostinoPublisherService } from './services/postino-publisher.service.js';
 import { PostinoSubscriberService } from './services/postino-subscriber.service.js';
 import type { PostinoModuleAsyncOptions } from './types/module-option.type.js';
@@ -49,5 +50,20 @@ export function getPublisherProvider(): FactoryProvider {
       return new PostinoPublisherService(instance);
     },
     inject: [POSTINO_MODULE_OPTIONS],
+  };
+}
+
+/**
+ * Publisher and subscriber services are injected so their core singletons are created first (with their own loggers):
+ * the dequeuer reuses them for `exec: 'auto'`.
+ */
+export function getDequeuerProvider(): FactoryProvider {
+  return {
+    provide: PostinoDequeuerService,
+    useFactory: (configs: PostinoOptionsInput) => {
+      const instance = PostinoDequeuerFactory.getInstance(configs, new Logger('PostinoDequeuer', { timestamp: true }));
+      return new PostinoDequeuerService(instance);
+    },
+    inject: [POSTINO_MODULE_OPTIONS, PostinoPublisherService, PostinoSubscriberService],
   };
 }

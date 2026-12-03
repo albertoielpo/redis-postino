@@ -400,6 +400,8 @@ describe('cluster mode', () => {
       await subscriber.onApplicationShutdown();
 
       createSubscriber();
+      expect(vi.getTimerCount()).toBe(0); // started with the connection, on the first subscribe
+      await subscriber.subscribe('orders', vi.fn());
       expect(vi.getTimerCount()).toBe(1);
       await subscriber.onApplicationShutdown();
       expect(vi.getTimerCount()).toBe(0);

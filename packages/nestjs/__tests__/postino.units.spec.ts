@@ -8,9 +8,17 @@ import { POSTINO_SUBSCRIBE_KEY, PostinoSubscribe } from '../src/decorators/posti
 import { POSTINO_SUBSCRIBER_HOST_KEY, PostinoSubscriberHost } from '../src/decorators/postino-subscriber-host.decorator.js';
 import { PostinoExplorer } from '../src/postino.explorer.js';
 import { PostinoModule } from '../src/postino.module.js';
-import { PostinoPublisherFactory, PostinoSubscriberFactory, type PostinoOptionsInput } from 'redis-postino';
-import { getAsyncConfigProviders, getChannelProvider, getConfigProviders, getPublisherProvider, getSubscriberProvider } from '../src/postino.provider.js';
+import { PostinoDequeuerFactory, PostinoPublisherFactory, PostinoSubscriberFactory, type PostinoOptionsInput } from 'redis-postino';
+import {
+  getAsyncConfigProviders,
+  getChannelProvider,
+  getConfigProviders,
+  getDequeuerProvider,
+  getPublisherProvider,
+  getSubscriberProvider,
+} from '../src/postino.provider.js';
 import { PostinoChannel } from '../src/services/postino-channel.service.js';
+import { PostinoDequeuerService } from '../src/services/postino-dequeuer.service.js';
 import { PostinoPublisherService } from '../src/services/postino-publisher.service.js';
 import { PostinoSubscriberService } from '../src/services/postino-subscriber.service.js';
 import { POSTINO_MODULE_OPTIONS } from '../src/types/provider.types.js';
@@ -95,6 +103,28 @@ describe('services', () => {
     expect(core.subscribe).toHaveBeenCalledWith('c', handler);
     expect(core.onApplicationShutdown).toHaveBeenCalled();
   });
+
+  it('PostinoDequeuerService starts on bootstrap, delegates drain and stops on shutdown', async () => {
+    const result = { succeeded: 1, requeued: 0, exhausted: 0, removed: 0, skipped: 0 };
+    const core = { start: vi.fn(), drain: vi.fn().mockResolvedValue(result), onApplicationShutdown: vi.fn(), enabled: true };
+    const service = new PostinoDequeuerService(core as any);
+
+    service.onApplicationBootstrap();
+    await expect(service.drain('errorQueue')).resolves.toBe(result);
+    await service.onApplicationShutdown();
+
+    expect(core.start).toHaveBeenCalled();
+    expect(core.drain).toHaveBeenCalledWith('errorQueue');
+    expect(core.onApplicationShutdown).toHaveBeenCalled();
+  });
+
+  it('PostinoDequeuerService does not close anything on shutdown when no queue has dequeue enabled', async () => {
+    const core = { start: vi.fn(), onApplicationShutdown: vi.fn(), enabled: false };
+
+    await new PostinoDequeuerService(core as any).onApplicationShutdown();
+
+    expect(core.onApplicationShutdown).not.toHaveBeenCalled();
+  });
 });
 
 describe('providers', () => {
@@ -124,6 +154,16 @@ describe('providers', () => {
     expect(subscriber).toHaveBeenCalledWith(options, expect.anything());
   });
 
+  it('getDequeuerProvider builds the service from the core factory, after the publisher and the subscriber', () => {
+    const options: PostinoOptionsInput = { deadLetterQueue: { enable: true, dequeue: { enable: true } }, errorQueue: { enable: true } };
+    const dequeuer = vi.spyOn(PostinoDequeuerFactory, 'getInstance').mockReturnValue({} as any);
+    const provider = getDequeuerProvider();
+
+    expect(provider.useFactory(options)).toBeInstanceOf(PostinoDequeuerService);
+    expect(dequeuer).toHaveBeenCalledWith(options, expect.anything());
+    expect(provider.inject).toEqual([POSTINO_MODULE_OPTIONS, PostinoPublisherService, PostinoSubscriberService]);
+  });
+
   it('getChannelProvider builds a PostinoChannel bound to the channel', () => {
     const provider = getChannelProvider('orders');
     const channel = provider.useFactory({ publish: vi.fn() });
@@ -135,12 +175,15 @@ describe('providers', () => {
 });
 
 describe('PostinoModule', () => {
-  it('forRoot registers a global module exporting the publisher', () => {
+  it('forRoot registers a global module exporting the publisher and the dequeuer', () => {
     const module = PostinoModule.forRoot({ deadLetterQueue: { enable: true }, errorQueue: { enable: true } });
 
     expect(module.global).toBe(true);
     expect(module.providers).toContain(PostinoExplorer);
-    expect(module.exports).toEqual([expect.objectContaining({ provide: PostinoPublisherService })]);
+    expect(module.exports).toEqual([
+      expect.objectContaining({ provide: PostinoPublisherService }),
+      expect.objectContaining({ provide: PostinoDequeuerService }),
+    ]);
   });
 
   it('forRootAsync passes imports and extra providers through', () => {

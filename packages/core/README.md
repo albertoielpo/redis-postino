@@ -6,6 +6,7 @@ Redis pub/sub messaging for Node.js microservices, built on [node-redis](https:/
 - **Broadcast:** optionally, deliver to **every** live subscriber instance.
 - **Dead letter queue (DLQ):** undeliverable messages are stored in Redis, with a TTL.
 - **Error queue:** messages whose handler threw are stored in Redis, with the error.
+- **Dequeuer (opt-in):** processes the retryable entries of both queues on a schedule: re-publish / re-run, or your own function.
 - **No polling:** pure Redis pub/sub.
 - **Self-healing:** the subscriber recreates its connection and re-subscribes after Redis comes back.
 - **Redis Cluster (experimental):** opt-in `cluster` option, publishers and subscribers can be connected to any node.
@@ -34,7 +35,7 @@ The publisher lists the live instances with `PUBSUB CHANNELS <channel>:*`, then:
 - **unicast** (default): publishes to one random instance. If no client receives it, it tries the next instance. If no instance receives it, the message goes to the DLQ.
 - **broadcast**: publishes to every instance. It succeeds if at least one instance received the message. The DLQ is not used.
 
-Messages travel as JSON: `{ "id": "<uuid>", "data": <payload> }`. Channel names cannot contain `:`.
+Messages travel as JSON: `{ "id": "<uuid>", "data": <payload> }`, plus `"retryable": true` for retryable unicast messages. Channel names cannot contain `:`.
 
 ## Publish messages
 
@@ -52,7 +53,7 @@ const publisher = PostinoPublisherFactory.getInstance(
 
 const { success, error } = await publisher.publish({ channel: 'orders', payload: { id: 42 } });
 
-// flag the message for a retry job if it ends up in the DLQ (see `retryable` below)
+// safe to process again if it ends up in the DLQ or in the error queue (see `retryable` below)
 await publisher.publish({ channel: 'orders', payload: { id: 43 } }, { retryable: true });
 
 // deliver to every live instance
@@ -61,10 +62,8 @@ await publisher.publish({ channel: 'cache-invalidation', payload: { key: 'user:1
 
 `publish(dto, { retryable = false, broadcast = false })` **never throws**. It returns `{ success: boolean; error?: string }`.
 
-`retryable` is only stored as `retry` in the dead letter queue entry, so a job can decide what to resend. **Nothing is retried automatically.** It only works if:
-
-1. the dead letter queue is enabled (`deadLetterQueue.enable: true`). The error queue does not carry this flag;
-2. a retry job reads the DLQ. Postino does not ship one yet: for now it has to be implemented separately (see [Reading a queue](#queues)).
+`retryable` marks the message as safe to process again (**the handler must be idempotent**). It is stored as `retry: true` in the dead letter queue entry, and it travels on the wire so that the error queue entry gets `retry: true` too if the handler throws.
+Retryable entries are processed again only by the [dequeuer](#dequeuer), when it is enabled on that queue. Otherwise nothing is retried and the entries expire after the queue TTL.
 
 It is ignored for broadcasts, which never go to the DLQ. The positional form `publish(dto, retry, broadcast)` still works but is deprecated.
 
@@ -86,10 +85,72 @@ await subscriber.subscribe('orders', async (order: { id: number }) => {
 - Handlers can be `async`; they are awaited.
 - Handlers are wrapped in a try/catch. A failure is logged and stored in the error queue, and never stops the subscriber.
 - `subscribe()` never throws. It returns `true` when the Redis subscription is active. If Redis is unreachable the handler is still registered and is subscribed once the connection heals.
+- The subscriber connects to Redis on the first `subscribe()`: an instance that never subscribes (e.g. a publish-only application) opens no connection.
+
+## Dequeuer
+
+The dequeuer processes the **retryable** entries of the dead letter queue and of the error queue. It is opt-in, per queue:
+
+```ts
+import { PostinoDequeuerFactory, type PostinoOptionsInput } from 'redis-postino';
+
+const options: PostinoOptionsInput = {
+  deadLetterQueue: { enable: true, dequeue: { enable: true } }, // exec: 'auto' (default)
+  errorQueue: {
+    enable: true,
+    dequeue: {
+      enable: true,
+      exec: async (entry, { attempt, maxAttempts }) => {
+        // your own processing: return = success, throw = failure
+      },
+      intervalMs: 30000,
+    },
+  },
+};
+
+const dequeuer = PostinoDequeuerFactory.getInstance(options, console);
+dequeuer.start();
+// or run it from your own scheduler: await dequeuer.drain('deadLetterQueue');
+```
+
+`exec`:
+
+| Queue             | `'auto'` (default)                                                                                                                                                                   |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `deadLetterQueue` | re-publishes the message on its channel (unicast, retryable). A failure does not write a new DLQ entry: the original entry is re-queued.                                             |
+| `errorQueue`      | re-runs the handler registered **on this instance** for the channel (with `PostinoSubscriberFactory`). An instance without a handler for the channel leaves the entry to the others. |
+
+A function receives `(entry, context)`, where `context` is `{ queue, key, messageId, attempt, maxAttempts, logger }`. Returning (or resolving) means success, throwing (or rejecting) means failure. An `exec` (also `'auto'`) that takes longer than `execTimeoutMs` counts as a failed attempt: it is **not cancelled** and keeps running in the background, so it may still complete after the entry was re-queued.
+
+On every run, the list is walked from the head, up to the number of references it had when the run started (references added meanwhile wait for the next run):
+
+- **retryable entry** (`retry: true`): claimed (`LREM`, so only one instance processes it), read again, and processed. Success: the entry is deleted. Failure: it is re-queued at the tail with `attempts + 1`, `nextAttemptAt = now + intervalMs` and a fresh TTL. No instance retries it before `nextAttemptAt`, so attempts stay `intervalMs` apart whatever the number of instances. After `maxAttempts` failures it is kept with `retry: false` until its TTL, out of the list.
+- **non-retryable entry**: its reference is removed from the list; the entry key stays readable until its TTL.
+- **expired or unreadable entry**: its reference is removed from the list.
+
+Things to know:
+
+- `start()` schedules one run per enabled queue, `intervalMs` after the previous run **ended** (`setTimeout` chain): runs never overlap. The first run starts after `intervalMs`.
+- Every instance can run it. An entry is processed by one instance only. After the claim, the Redis write that re-queues (or deletes) the entry is tried 3 times; if Redis stays unreachable, or the process crashes in between, the entry is out of the list: it is logged and stays readable until its TTL, but it is not retried.
+- `nextAttemptAt` compares clocks of different instances: keep them in sync (NTP); a skew only shifts the next attempt by that much.
+- Retrying turns at-most-once into at-least-once for retryable messages: flag as `retryable` only what is safe to process twice.
+- A run keeps the queue connection open: with `intervalMs` below 5 minutes, it never idles out.
+- Do not run your own queue reader (see [Queues](#queues)) on a queue the dequeuer is enabled on: they would race for the same entries.
+- `'auto'` uses the publisher (DLQ) and subscriber (error queue) singletons, created by the factory if needed.
+
+| `dequeue` option | Default  | Description                                                                |
+| ---------------- | -------- | -------------------------------------------------------------------------- |
+| `enable`         | required | the queue itself must be enabled                                           |
+| `exec`           | `'auto'` | `'auto'` or `(entry, context) => void \| Promise<void>`                    |
+| `intervalMs`     | `60000`  | delay between the end of a run and the start of the next one               |
+| `batchSize`      | `100`    | list references read per Redis call                                        |
+| `maxAttempts`    | `5`      | attempts before giving up (the entry is kept with `retry: false`)          |
+| `execTimeoutMs`  | `30000`  | an `exec` running longer counts as failed (not cancelled); `0` disables it |
 
 ## Shutdown
 
 ```ts
+await dequeuer.onApplicationShutdown(); // waits for the run in progress (at most 10 s)
 await publisher.onApplicationShutdown();
 await subscriber.onApplicationShutdown();
 ```
@@ -126,8 +187,18 @@ interface PostinoOptionsInput {
     clusterOptions?: Partial<RedisClusterOptions>; // raw node-redis cluster options, merged last
   };
   dispatchAndClose?: boolean; // default false: open a dedicated connection per publish and close it afterwards
-  deadLetterQueue: { enable: boolean; name?: string; ttlInSeconds?: number }; // enable required; default 'postino-dlq', one week
-  errorQueue: { enable: boolean; name?: string; ttlInSeconds?: number }; // enable required; default 'postino-eq', one week
+  deadLetterQueue: { enable: boolean; name?: string; ttlInSeconds?: number; dequeue?: DequeueOptions }; // enable required; default 'postino-dlq', one week
+  errorQueue: { enable: boolean; name?: string; ttlInSeconds?: number; dequeue?: DequeueOptions }; // enable required; default 'postino-eq', one week
+}
+
+interface DequeueOptions {
+  // see Dequeuer
+  enable: boolean;
+  exec?: 'auto' | ((entry, context) => void | Promise<void>); // default 'auto'
+  intervalMs?: number; // default 60000, at most 2147483647
+  batchSize?: number; // default 100
+  maxAttempts?: number; // default 5
+  execTimeoutMs?: number; // default 30000, 0 disables it
 }
 ```
 
@@ -169,6 +240,7 @@ const publisher = PostinoPublisherFactory.getInstance(
 - **`dispatchAndClose` is expensive on a cluster.** Every publish opens a new cluster client, which rediscovers the whole topology and connects to the nodes before publishing. Keep `dispatchAndClose: false` (the default) in cluster mode unless publishes are rare.
 - **Every publish queries every node.** Subscriber discovery runs `PUBSUB CHANNELS` on each node of the topology, so the cost of a publish grows with the number of nodes.
 - **Use the same `useReplicas` value everywhere.** node-redis only tracks replicas when `useReplicas` is enabled, and the subscriber's pub/sub connection is placed on a random node of its topology. A subscriber with `useReplicas: true` may listen on a replica, which a publisher with `useReplicas: false` never queries: its messages would go to the dead letter queue.
+- **The dequeuer needs `useReplicas: false`** (the default). With replicas, its reads can hit a lagging replica that does not have a just-written queue entry yet: the entry looks expired, its reference is removed and it is never retried.
 - **Failover.** While a master is down and until a replica is promoted (`cluster-node-timeout`, 15 s by default), the subscribers connected to it miss messages: unicast messages are delivered to the other instances, or go to the dead letter queue if none is left. After the failover the subscribers are healed by node-redis or by the watchdog, within `healthCheckIntervalMs` plus the self-healing delay (5 s).
 - **Topology refresh relies on a node-redis internal.** node-redis only refreshes the topology a few seconds after a node starts reconnecting, so a short `connection.reconnect` budget can leave a stale topology (a dead master, no promoted replica). Postino forces a refresh through node-redis' internal `_slots.rediscover()`. If a future node-redis version removes it, a warning is logged and the refresh is skipped.
 - **All nodes must be reachable from the application.** The publisher connects to every node of the topology, using the addresses the cluster announces. Behind NAT, Docker or Kubernetes, map them with `cluster.nodeAddressMap`.
@@ -181,20 +253,26 @@ Redis deletes an expired entry key automatically, but **does not remove its key 
 Dead letter queue entry:
 
 ```ts
-interface DeadLetterQueueEntry<T> {
+interface PostinoDeadLetterEntry<T> {
   channel: string; // the channel
   message: T; // the payload
-  retry: boolean; // the `retryable` option of publish()
+  retry: boolean; // the `retryable` option of publish(); false once the dequeuer gives up
+  attempts?: number; // dequeuer attempts, absent before the first one
+  nextAttemptAt?: number; // epoch ms: not retried before (set when re-queued)
 }
 ```
 
 Error queue entry:
 
 ```ts
-interface ErrorQueueEntry {
+interface PostinoErrorQueueEntry {
   subscribeChannel: string; // the instance channel, `<channel>:<instanceId>`
+  channel?: string | null; // the channel (null if it could not be extracted); absent on entries written by older versions
   message: string | null; // the raw message received ({"id":...,"data":...})
   error: { name?: string; message: string; stack?: string };
+  retry?: boolean; // the `retryable` option of publish() (carried on the wire); false once the dequeuer gives up; absent on older entries
+  attempts?: number; // dequeuer attempts, absent before the first one
+  nextAttemptAt?: number; // epoch ms: not retried before (set when re-queued)
 }
 ```
 
@@ -208,7 +286,7 @@ for (let key = await redis.lPop('postino-dlq'); key; key = await redis.lPop('pos
   const data = await redis.get(key);
   if (!data) continue; // entry expired
   const { channel, message, retry } = JSON.parse(data);
-  // ...re-publish with PostinoPublisher if `retry` is true (your own retry job: none ships with Postino yet)
+  // ...your own processing (or enable the dequeuer instead: see Dequeuer)
 }
 await redis.close();
 ```

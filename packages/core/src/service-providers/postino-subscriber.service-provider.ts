@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { PostinoQueueFactory } from '../factories/postino-queue.factory.js';
 import type { PostinoLogger } from '../types/logger.type.js';
 import type { PostinoOptions, PostinoQueueOption } from '../types/options.type.js';
+import type { PostinoMessage } from '../types/publisher.type.js';
+import type { PostinoErrorQueueEntry } from '../types/queue.type.js';
 import type { PostinoRedisConnection } from '../types/redis-client.type.js';
 import { extractChannelName, getSubscribeChannel } from '../utils/channel.utils.js';
 import { isRedisCluster, refreshClusterTopology } from '../utils/cluster.utils.js';
@@ -23,9 +25,10 @@ export class PostinoSubscriber<T = object> {
   public static readonly HEALING_DELAY_MS = 5000;
   public static readonly HEALING_MAX_DELAY_MS = 60000;
 
-  private redis: PostinoRedisConnection;
+  /** Created on the first `subscribe()`: an instance that never subscribes (e.g. publish-only app) opens no connection. */
+  private redis?: PostinoRedisConnection;
   /** Resolves to `true` once connected, `false` if the connection attempt failed (healing is then scheduled). Never rejects. */
-  private ready: Promise<boolean>;
+  private ready?: Promise<boolean>;
 
   private readonly INSTANCE_ID: string = randomUUID();
   private readonly subscriberExecution = new Map<string, PostinoMessageHandler<T>>();
@@ -48,10 +51,6 @@ export class PostinoSubscriber<T = object> {
     this.options = options;
     this.queueService = PostinoQueueFactory.getInstance(options, this.logger);
     this.errorQueueOption = options.errorQueue;
-    const { client, ready } = this.initConnection();
-    this.redis = client;
-    this.ready = ready;
-    this.startClusterWatchdog();
   }
 
   /**
@@ -61,11 +60,16 @@ export class PostinoSubscriber<T = object> {
    */
   public async subscribe(channel: string, execute: PostinoMessageHandler<T>): Promise<boolean> {
     try {
+      if (this.shuttingDown) {
+        this.logger.warn(`Subscriber shut down. Channel ${channel} not subscribed.`);
+        return false;
+      }
+
       this.logger.log(`Subscribing to channel ${channel}`);
       const subscribeChannel = getSubscribeChannel(channel, this.INSTANCE_ID, this.logger);
       this.subscriberExecution.set(channel, execute);
 
-      if (!(await this.ready)) {
+      if (!(await this.ensureConnection())) {
         this.logger.warn(`Redis subscriber not connected. Channel ${channel} will be subscribed when the connection heals.`);
         return false;
       }
@@ -86,11 +90,11 @@ export class PostinoSubscriber<T = object> {
   public async onApplicationShutdown() {
     this.shuttingDown = true;
     clearTimeout(this.healingTimer);
-    clearInterval(this.watchdogTimer);
+    clearTimeout(this.watchdogTimer);
 
     try {
       this.logger.log(`Application shutdown. Unsubscribe and close subscriber Redis connection...`);
-      if (this.subscriberExecution.size && this.redis.isReady) {
+      if (this.subscriberExecution.size && this.redis?.isReady) {
         const instanceChannels = [...this.subscriberExecution.keys()].map((channel) => getSubscribeChannel(channel, this.INSTANCE_ID, this.logger));
         try {
           await this.redis.unsubscribe(instanceChannels);
@@ -112,40 +116,82 @@ export class PostinoSubscriber<T = object> {
    * so subscribing the same channel twice never registers a duplicate listener.
    */
   private readonly onMessage = async (message: string, subscribeChannel: string) => {
+    let payload: Partial<PostinoMessage<unknown>> | undefined;
     try {
       this.logger.debug(`Channel ${subscribeChannel}, message ${message}`);
-      const payload = message ? JSON.parse(message) : {};
+      payload = message ? JSON.parse(message) : {};
       const messageId = payload?.id;
       const channelName = extractChannelName(subscribeChannel, this.logger);
       const executor = this.subscriberExecution.get(channelName);
 
       if (typeof executor === 'function') {
         // await only if promise
-        await executor(payload?.data);
+        await executor(payload?.data as T);
       } else {
         this.logger.error(`MessageId: ${messageId} | Executor is not a function ${executor}`);
       }
     } catch (e) {
       this.logger.error(`An error occurred on channel ${subscribeChannel} on the execution of message: ${message}: ${e}`);
       const errorId = randomUUID();
-      await this.queueService.addToQueue(this.errorQueueOption, errorId, {
+      const entry: PostinoErrorQueueEntry = {
         subscribeChannel,
+        channel: this.safeChannelName(subscribeChannel),
         message: message ?? null,
         error: serializeError(e),
-      });
+        retry: payload?.retryable === true,
+      };
+      await this.queueService.addToQueue(this.errorQueueOption, errorId, entry);
     }
   };
+
+  private safeChannelName(subscribeChannel: string) {
+    try {
+      return extractChannelName(subscribeChannel, this.logger);
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * @internal Used by the dequeuer to re-run the handler of an error queue entry.
+   * Unlike a delivered message, a failure is not written to the error queue: it is thrown to the caller.
+   * Throws if no handler is registered for `channel` on this instance.
+   */
+  public async execute(channel: string, data: unknown) {
+    const executor = this.subscriberExecution.get(channel);
+    if (typeof executor !== 'function') {
+      throw new Error(`No handler registered for channel ${channel} on this instance`);
+    }
+
+    await executor(data as T);
+  }
+
+  /**
+   * Opens the connection (and starts the cluster watchdog) on the first call, then returns the current connection state.
+   * The caller must not call it after shutdown.
+   */
+  private ensureConnection(): Promise<boolean> {
+    if (!this.ready) {
+      const { client, ready } = this.initConnection();
+      this.redis = client;
+      this.ready = ready;
+      this.startClusterWatchdog();
+    }
+
+    return this.ready;
+  }
 
   /**
    * node-redis exposes the same `subscribe` on both the standalone and the cluster client,
    * but TypeScript cannot call it through the union.
    */
   private async redisSubscribe(subscribeChannels: string | string[]) {
-    if (isRedisCluster(this.redis)) {
-      return this.redis.subscribe(subscribeChannels, this.onMessage);
+    const redis = this.redis!;
+    if (isRedisCluster(redis)) {
+      return redis.subscribe(subscribeChannels, this.onMessage);
     }
 
-    return this.redis.subscribe(subscribeChannels, this.onMessage);
+    return redis.subscribe(subscribeChannels, this.onMessage);
   }
 
   private initConnection(): { client: PostinoRedisConnection; ready: Promise<boolean> } {
@@ -207,7 +253,7 @@ export class PostinoSubscriber<T = object> {
 
     this.healing = true;
     try {
-      this.redis.destroy();
+      this.redis?.destroy();
       const { client, ready } = this.initConnection();
       this.redis = client;
       this.ready = ready;
@@ -242,7 +288,24 @@ export class PostinoSubscriber<T = object> {
       return;
     }
 
-    this.watchdogTimer = setInterval(() => this.checkClusterHealth(), interval);
+    this.scheduleClusterWatchdog(interval);
+  }
+
+  /** Chained `setTimeout`: the next check is scheduled only after the current one ran. */
+  private scheduleClusterWatchdog(interval: number) {
+    if (this.shuttingDown) {
+      return;
+    }
+
+    this.watchdogTimer = setTimeout(() => {
+      try {
+        this.checkClusterHealth();
+      } catch (err) {
+        this.logger.error(`Redis cluster subscriber health check failed: ${err}`);
+      } finally {
+        this.scheduleClusterWatchdog(interval);
+      }
+    }, interval);
     // never keep the process alive because of the watchdog
     this.watchdogTimer.unref();
   }
@@ -259,7 +322,7 @@ export class PostinoSubscriber<T = object> {
     }
 
     const cluster = this.redis;
-    if (!isRedisCluster(cluster)) {
+    if (!cluster || !isRedisCluster(cluster)) {
       return;
     }
 
