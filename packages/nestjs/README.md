@@ -27,27 +27,27 @@ npm i nestjs-redis-postino
 ### 1. Register the module once (it is global)
 
 ```ts
-import { Module } from '@nestjs/common';
-import { ConfigModule, ConfigService } from '@nestjs/config';
-import { PostinoModule } from 'nestjs-redis-postino';
+import { Module } from "@nestjs/common";
+import { ConfigModule, ConfigService } from "@nestjs/config";
+import { PostinoModule } from "nestjs-redis-postino";
 
 @Module({
-  imports: [
-    ConfigModule.forRoot(),
-    PostinoModule.forRootAsync({
-      imports: [ConfigModule],
-      inject: [ConfigService],
-      useFactory: (config: ConfigService) => ({
-        connection: {
-          host: config.getOrThrow<string>('REDIS_HOST'),
-          port: 6379,
-        },
-        deadLetterQueue: { enable: true }, // required, no default
-        errorQueue: { enable: true }, // required, no default
-      }),
-    }),
-    OrdersModule,
-  ],
+    imports: [
+        ConfigModule.forRoot(),
+        PostinoModule.forRootAsync({
+            imports: [ConfigModule],
+            inject: [ConfigService],
+            useFactory: (config: ConfigService) => ({
+                connection: {
+                    host: config.getOrThrow<string>("REDIS_HOST"),
+                    port: 6379
+                },
+                deadLetterQueue: { enable: true }, // required, no default
+                errorQueue: { enable: true } // required, no default
+            })
+        }),
+        OrdersModule
+    ]
 })
 export class AppModule {}
 ```
@@ -75,27 +75,34 @@ useFactory: (config: ConfigService) => ({
 Register every channel you publish on, then inject it with `@InjectPostinoChannel()`:
 
 ```ts
-import { Injectable, Module } from '@nestjs/common';
-import { InjectPostinoChannel, PostinoChannel, PostinoModule } from 'nestjs-redis-postino';
+import { Injectable, Module } from "@nestjs/common";
+import {
+    InjectPostinoChannel,
+    PostinoChannel,
+    PostinoModule
+} from "nestjs-redis-postino";
 
 interface OrderCreated {
-  id: number;
+    id: number;
 }
 
 @Injectable()
 export class OrdersService {
-  constructor(@InjectPostinoChannel('orders') private readonly orders: PostinoChannel<OrderCreated>) {}
+    constructor(
+        @InjectPostinoChannel("orders")
+        private readonly orders: PostinoChannel<OrderCreated>
+    ) {}
 
-  async create() {
-    const { success, error } = await this.orders.publish({ id: 42 });
-    // broadcast to every live instance: this.orders.publish(payload, { broadcast: true })
-    // safe to process again (DLQ / error queue dequeuer): this.orders.publish(payload, { retryable: true })
-  }
+    async create() {
+        const { success, error } = await this.orders.publish({ id: 42 });
+        // broadcast to every live instance: this.orders.publish(payload, { broadcast: true })
+        // safe to process again (DLQ / error queue dequeuer): this.orders.publish(payload, { retryable: true })
+    }
 }
 
 @Module({
-  imports: [PostinoModule.registerChannel('orders')],
-  providers: [OrdersService],
+    imports: [PostinoModule.registerChannel("orders")],
+    providers: [OrdersService]
 })
 export class OrdersModule {}
 ```
@@ -109,16 +116,16 @@ It is ignored for broadcasts, which never go to the DLQ. The positional form `pu
 ### 3. Subscribe
 
 ```ts
-import { Injectable } from '@nestjs/common';
-import { PostinoSubscribe, PostinoSubscriberHost } from 'nestjs-redis-postino';
+import { Injectable } from "@nestjs/common";
+import { PostinoSubscribe, PostinoSubscriberHost } from "nestjs-redis-postino";
 
 @Injectable()
 @PostinoSubscriberHost()
 export class OrdersSubscriber {
-  @PostinoSubscribe('orders')
-  async onOrderCreated(order: OrderCreated) {
-    // ...
-  }
+    @PostinoSubscribe("orders")
+    async onOrderCreated(order: OrderCreated) {
+        // ...
+    }
 }
 ```
 
@@ -135,21 +142,22 @@ Enable it per queue with `dequeue`. It starts with the application and stops on 
 
 ```ts
 PostinoModule.forRootAsync({
-  imports: [AlertsModule],
-  inject: [AlertsService],
-  useFactory: (alerts: AlertsService) => ({
-    // re-publish the retryable undelivered messages on their channel
-    deadLetterQueue: { enable: true, dequeue: { enable: true } },
-    // re-run the @PostinoSubscribe handler of this application, or use your own function:
-    errorQueue: {
-      enable: true,
-      dequeue: {
-        enable: true,
-        exec: async (entry, { attempt }) => alerts.notify(entry, attempt), // return = success, throw = failure
-        maxAttempts: 3,
-      },
-    },
-  }),
+    imports: [AlertsModule],
+    inject: [AlertsService],
+    useFactory: (alerts: AlertsService) => ({
+        // re-publish the retryable undelivered messages on their channel
+        deadLetterQueue: { enable: true, dequeue: { enable: true } },
+        // re-run the @PostinoSubscribe handler of this application, or use your own function:
+        errorQueue: {
+            enable: true,
+            dequeue: {
+                enable: true,
+                exec: async (entry, { attempt }) =>
+                    alerts.notify(entry, attempt), // return = success, throw = failure
+                maxAttempts: 3
+            }
+        }
+    })
 });
 ```
 
