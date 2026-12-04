@@ -18,6 +18,15 @@
         "Davide Stefania <davide.stefania@i-elevate.com>"
     ],
     "license": "MIT",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/albertoielpo/redis-postino.git",
+        "directory": "packages/nestjs"
+    },
+    "homepage": "https://github.com/albertoielpo/redis-postino#readme",
+    "bugs": {
+        "url": "https://github.com/albertoielpo/redis-postino/issues"
+    },
     "type": "module",
     "main": "./lib/index.js",
     "types": "./lib/index.d.ts",
